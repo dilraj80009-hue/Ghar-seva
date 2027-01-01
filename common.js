@@ -1,0 +1,35 @@
+const SUPABASE_URL='https://knfyeoolbrdhtuuvlskv.supabase.co';
+const SUPABASE_KEY='sb_publishable_afuyHGBorNP0EWPzGdo88Q_4aKPxTUl';
+const app=document.getElementById('app');
+if(!window.supabase){app.textContent='Network धीमा है। Page दोबारा खोलें।';throw new Error('no library')}
+
+// h() सारा text सुरक्षित तरीके से जोड़ता है
+function h(tag,props,...kids){
+  const e=document.createElement(tag);
+  for(const[k,v]of Object.entries(props||{})){
+    if(k.startsWith('on'))e[k]=v;else if(v!==null&&v!==undefined&&v!==false)e.setAttribute(k,v===true?'':v);
+  }
+  e.append(...kids.flat().filter(x=>x!==null&&x!==undefined&&x!==false));
+  return e;
+}
+const ic=n=>h('i',{class:'fa-solid fa-'+n,'aria-hidden':'true'});
+function say(t){const m=document.getElementById('msg');m.textContent=t;m.style.display='block';clearTimeout(say.t);say.t=setTimeout(()=>m.style.display='none',6000)}
+async function q(p){const{data,error}=await p;if(error){say(error.message);throw error}return data}
+const field=(name,ph,extra={})=>h('input',{name,placeholder:ph,'aria-label':ph,required:true,...extra});
+const phoneField=(name,ph,extra={})=>field(name,ph,{type:'tel',inputmode:'numeric',pattern:'[6-9][0-9]{9}',maxlength:10,...extra});
+const vals=f=>Object.fromEntries(new FormData(f));
+function form(onsend,...kids){
+  const f=h('form',{class:'card',onsubmit:async e=>{e.preventDefault();const b=f.querySelector('button:not([type])');b.disabled=true;
+    try{await onsend(vals(f),f)}catch(x){console.error(x)}finally{b.disabled=false}}},...kids);
+  return f;
+}
+async function account(db,body){
+  const{data,error}=await db.functions.invoke('account',{body});
+  const msg=error?'Network में दिक्कत है। दोबारा कोशिश करें।':data.error;
+  if(msg){say(msg);throw new Error(msg)}
+}
+const CATS={service:['screwdriver-wrench','मिस्त्री बुलाएँ','Home Services'],ration:['basket-shopping','राशन','Grocery ₹1000+'],sweet:['cookie-bite','मिठाई','Sweets'],wedding:['ring','शादी का ऑर्डर','Wedding']};
+const ST={new:'Order Received',sent:'In Progress',done:'Completed',cancelled:'Cancelled'};
+const CST={pending:'Pending',open:'Open',accepted:'Fixed',done:'Played',cancelled:'Cancelled'};
+const badge=(map,s)=>h('span',{class:'badge s-'+s},map[s]);
+const when=d=>new Date(d).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
