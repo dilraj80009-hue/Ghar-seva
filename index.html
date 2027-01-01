@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0a5c43">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=5" rel="stylesheet">
+<link href="style.css?v=9" rel="stylesheet">
 </head>
 <body class="public">
 <header class="top"><div class="inner">
@@ -127,7 +127,7 @@ function authPage(signup){
       field('password','Password (कम से कम 6)',{type:'password',minlength:6,autocomplete:signup?'new-password':'current-password'}),
       h('button',{class:'big'},signup?'Sign Up':'Login')),
     h('p',{},signup?'Account पहले से है? ':'नए हैं? ',h('a',{href:signup?'#/login':'#/signup'},signup?'Login करें':'Sign Up करें')),
-    !signup&&h('p',{class:'m'},'Password भूल गए? हमें फ़ोन करें।')));
+    !signup&&h('p',{class:'m'},h('a',{href:'#/contact'},'Password भूल गए?'))));
 }
 
 async function myOrders(){
@@ -140,11 +140,43 @@ async function myOrders(){
       h('b',{},o.total!=null?'कुल: ₹'+o.total:'कुल दाम: फ़ोन पर confirm होगा')))
     :[h('div',{class:'card'},'अभी कोई ऑर्डर नहीं है।')]));
 }
+const MENU=[['orders','clipboard-list','मेरे ऑर्डर','My Orders'],['how','route','कैसे काम करता है','How it works'],['help','circle-question','मदद / सवाल-जवाब','Help & FAQ'],['contact','headset','संपर्क करें','Contact Us'],['about','circle-info','हमारे बारे में','About'],['privacy','shield-halved','Privacy और नियम','Privacy & Terms']];
 function accountPage(){
-  if(!me){after='#/account';return authPage(false)}
-  app.replaceChildren(h('h2',{},'प्रोफ़ाइल'),h('div',{class:'card'},h('b',{},me.name),h('div',{},me.phone),me.village&&h('div',{class:'m'},me.village)),
-    h('a',{class:'btn',href:'#/orders'},'मेरे ऑर्डर'),' ',
-    h('button',{class:'del',onclick:async()=>{await db.auth.signOut();me=null;go('#/')}},'Logout'));
+  app.replaceChildren(h('h2',{},'प्रोफ़ाइल'),
+    me?h('div',{class:'profile'},h('div',{class:'face'},me.name.slice(0,1).toUpperCase()),h('div',{},h('b',{},me.name),h('div',{},me.phone),me.village&&h('small',{},me.village)))
+      :h('div',{class:'profile'},h('div',{class:'face'},ic('user')),h('div',{class:'grow'},h('b',{},'नमस्ते!'),h('div',{},'Login करके ऑर्डर करें')),h('button',{class:'light',onclick:()=>{after='#/account';go('#/login')}},'Login')),
+    h('div',{class:'menu-list'},MENU.map(([k,i,n,e])=>h('a',{href:'#/'+k},h('span',{class:'emo'},ic(i)),h('div',{class:'grow'},h('b',{},n),h('small',{},e)),ic('chevron-right')))),
+    me&&h('button',{class:'del big',onclick:async()=>{await db.auth.signOut();me=null;go('#/')}},ic('right-from-bracket'),' Logout'));
+}
+const back=title=>h('div',{class:'row'},h('a',{class:'back',href:'#/account','aria-label':'वापस'},ic('arrow-left')),h('h2',{},title));
+function howPage(){
+  const steps=[['user-plus','Account बनाएँ','नाम, मोबाइल नंबर और password से।'],['basket-shopping','सामान या सेवा चुनें','किराना की लिस्ट लिखें, cart में जोड़ें या मिस्त्री बुक करें।'],['location-dot','गाँव लिखकर भेजें','अपना गाँव या मोहल्ला सही-सही लिखें।'],['phone','Confirm','हम फ़ोन करके सामान और दाम पक्का करते हैं।'],['truck','Delivery या काम','सामान पहुँचता है या मिस्त्री आता है।'],['indian-rupee-sign','Cash दें','काम या सामान मिलने पर भुगतान करें।']];
+  app.replaceChildren(back('कैसे काम करता है'),h('div',{class:'timeline'},steps.map(([i,t,d])=>h('div',{class:'card'},h('span',{class:'emo'},ic(i)),h('div',{},h('b',{},t),h('div',{class:'m'},d))))));
+}
+function helpPage(){
+  const faq=[['ऑर्डर कैसे करें?','Login करें, सामान चुनें या लिस्ट लिखें, गाँव लिखकर भेज दें।'],['किराना का कम से कम ऑर्डर कितना है?','₹1000 का।'],['लिस्ट का दाम कब पता चलेगा?','हम फ़ोन पर बताते हैं। तय होने पर "मेरे ऑर्डर" में भी दिखेगा।'],['भुगतान कैसे करें?','सामान या काम मिलने पर Cash से।'],['ऑर्डर बदलना या रद्द करना हो?','जल्दी से हमें फ़ोन या WhatsApp करें।'],['Password भूल गए?','हमें अपने उसी मोबाइल नंबर से फ़ोन करें, हम नया password लगा देंगे।'],['क्रिकेट चैलेंज में पैसे लगा सकते हैं?','नहीं। यह सिर्फ़ खेल के लिए है।']];
+  app.replaceChildren(back('मदद / सवाल-जवाब'),...faq.map(([a,b])=>h('details',{class:'card faq'},h('summary',{},a),h('p',{},b))),h('a',{class:'btn',href:'#/contact'},ic('headset'),' और मदद चाहिए'));
+}
+async function contactPage(){
+  const c=await q(db.from('settings').select('*').eq('id',1).single());
+  const row=(i,t,v,href)=>h('a',{class:'card row contact-row',href,target:href.startsWith('http')?'_blank':null,rel:'noopener'},h('span',{class:'emo'},ic(i)),h('div',{class:'grow'},h('b',{},t),h('div',{class:'m'},v)),ic('chevron-right'));
+  const rows=[c.phone&&row('phone','Call करें',c.phone,'tel:+91'+c.phone),c.whatsapp&&row('comment-dots','WhatsApp करें',c.whatsapp,'https://wa.me/91'+c.whatsapp),
+    c.address&&h('div',{class:'card row'},h('span',{class:'emo'},ic('location-dot')),h('div',{class:'grow'},h('b',{},'पता'),h('div',{class:'m'},c.address))),
+    c.hours&&h('div',{class:'card row'},h('span',{class:'emo'},ic('clock')),h('div',{class:'grow'},h('b',{},'समय'),h('div',{class:'m'},c.hours)))].filter(Boolean);
+  app.replaceChildren(back('संपर्क करें'),...(rows.length?rows:[h('div',{class:'card'},'Contact नंबर जल्द जोड़ा जाएगा।')]));
+}
+function aboutPage(){
+  app.replaceChildren(back('हमारे बारे में'),h('div',{class:'hero'},h('h1',{},'घर सेवा'),h('p',{},'गाँव की रोज़ की ज़रूरतें, एक जगह से।')),
+    h('div',{class:'card'},h('p',{},'घर सेवा से आप किराना, मिठाई, शादी का सामान और बिजली मिस्त्री जैसी सेवाएँ घर बैठे मँगा सकते हैं।'),h('p',{},'शुरुआत किशनगंज के गाँवों से।')));
+}
+function privacyPage(){
+  const part=(t,d)=>h('div',{class:'card'},h('b',{},t),h('p',{},d));
+  app.replaceChildren(back('Privacy और नियम'),
+    part('हम क्या सेव करते हैं','आपका नाम, मोबाइल नंबर, गाँव और ऑर्डर। Password सुरक्षित (hash) रूप में रहता है।'),
+    part('किसे दिखता है','घर सेवा के admin को। ऑर्डर पूरा करने के लिए ज़रूरी जानकारी दुकान या मिस्त्री को भेजी जाती है।'),
+    part('क्रिकेट चैलेंज','चैलेंज accept करने वाले को captain का नाम और नंबर दिखता है।'),
+    part('Account हटाना','अपना account या जानकारी हटवाने के लिए हमसे संपर्क करें।'),
+    part('दाम और भुगतान','लिस्ट वाले ऑर्डर का दाम फ़ोन पर तय होता है। भुगतान delivery या काम के बाद Cash से।'));
 }
 async function cricket(){
   const rows=await q(db.rpc('list_challenges'));
@@ -170,11 +202,12 @@ async function cricket(){
 async function route(){
   const[,a,b]=location.hash.split('/');
   scrollTo(0,0);$('search').value='';
-  const tab=a==='service'||a==='book'?'#/service':a==='c'&&b==='ration'?'#/c/ration':a==='orders'?'#/orders':['account','login','signup'].includes(a)?'#/account':!a?'#/':'';
+  const tab=a==='service'||a==='book'?'#/service':a==='c'&&b==='ration'?'#/c/ration':a==='orders'?'#/orders':['account','login','signup','how','help','contact','about','privacy'].includes(a)?'#/account':!a?'#/':'';
   for(const l of $('nav').children)l.classList.toggle('on',l.getAttribute('href')===tab);
   try{
     await loadItems();saveCart();
-    await(a==='c'&&b==='ration'?grocery():a==='c'&&CATS[b]&&b!=='service'?section(b):a==='service'||(a==='c'&&b==='service')?serviceList():a==='book'?book(+b):a==='cart'?cartPage():a==='cricket'?cricket():a==='orders'?myOrders():a==='account'?accountPage():a==='login'?authPage(false):a==='signup'?authPage(true):home());
+    await(a==='c'&&b==='ration'?grocery():a==='c'&&CATS[b]&&b!=='service'?section(b):a==='service'||(a==='c'&&b==='service')?serviceList():a==='book'?book(+b):a==='cart'?cartPage():a==='cricket'?cricket():a==='orders'?myOrders():a==='account'?accountPage():a==='login'?authPage(false):a==='signup'?authPage(true):a==='how'?howPage():a==='help'?helpPage():a==='contact'?contactPage():a==='about'?aboutPage():a==='privacy'?privacyPage():home());
+    app.classList.remove('enter');void app.offsetWidth;app.classList.add('enter');
   }catch(e){console.error(e);say('कुछ गड़बड़ हुई। दोबारा कोशिश करें।')}
 }
 $('search').addEventListener('input',e=>{const t=e.target.value.trim().toLowerCase();if(t)search(t);else route()});

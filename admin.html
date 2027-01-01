@@ -18,7 +18,7 @@
 <script src="common.js?v=5"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-admin'}});
-const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket']};
+const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket'],settings:['gear','Contact Settings']};
 const MAIN=['dash','orders','items','users'];
 let tab='dash', run=0;
 const names=Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v[1]]));
@@ -92,7 +92,7 @@ async function render(){
   document.getElementById('title').textContent=TABS[tab][1];
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab||(b.dataset.tab==='more'&&!MAIN.includes(tab))));
   main.replaceChildren(h('div',{class:'spin','aria-label':'Loading'}));
-  try{await({dash,orders,items,users,workers,matches})[tab](body)}
+  try{await({dash,orders,items,users,workers,matches,settings})[tab](body)}
   catch(e){console.error(e);body.replaceChildren(h('div',{class:'rec'},'Load नहीं हुआ। Refresh दबाएँ।'))}
   if(mine===run)main.replaceChildren(body);
 }
@@ -232,6 +232,14 @@ async function matches(body){
       h('div',{class:'cols two'},lab('Status',status),lab('Winner',winner))),
       ()=>update('challenges',c.id,{status:status.value,winner:winner.value||null}),remove('challenges',c.id));
   })));
+}
+async function settings(body){
+  const c=await q(db.from('settings').select('*').eq('id',1).single());
+  const input=(v,extra={})=>h('input',{value:v,...extra});
+  const phone=input(c.phone,{type:'tel',maxlength:10}), whatsapp=input(c.whatsapp,{type:'tel',maxlength:10}), address=input(c.address,{maxlength:200}), hours=input(c.hours,{maxlength:80,placeholder:'जैसे सुबह 8 से रात 8'});
+  body.append(editable(h('div',{class:'rec'},h('p',{class:'m'},'यह जानकारी वेबसाइट के "संपर्क करें" पेज पर सबको दिखेगी। खाली रखेंगे तो नहीं दिखेगी।'),
+    lab('Call नंबर',phone),lab('WhatsApp नंबर',whatsapp),lab('पता',address),lab('काम का समय',hours)),
+    ()=>update('settings',1,{phone:phone.value.trim()||null,whatsapp:whatsapp.value.trim()||null,address:address.value.trim()||null,hours:hours.value.trim()||null})));
 }
 start().catch(e=>{console.error(e);say('कुछ गड़बड़ हुई। Page refresh करें।')});
 </script>
