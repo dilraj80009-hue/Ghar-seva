@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
 <link href="style.css?v=5" rel="stylesheet">
-<link href="admin.css?v=7" rel="stylesheet">
+<link href="admin.css?v=8" rel="stylesheet">
 </head>
 <body class="admin">
 <div id="app"><div class="spin"></div></div>
@@ -118,39 +118,51 @@ function orderCard(o,ws){
   const w=ws.find(x=>x.id===o.worker_id);
   const msg=`Order ${o.code}\n${names[o.category]}\n${o.lines.map(l=>l.name+' x '+l.qty).join('\n')}\n${o.note||''}\n${o.customer_name}, ${o.village}\n${o.phone}`;
   const info=(i,...x)=>h('div',{class:'info'},ic(i),h('span',{},...x));
-  const panel=h('details',{class:'manage'},h('summary',{},ic('pen-to-square'),' Order Manage करें'),
+  const panel=h('div',{class:'manage'},
     h('div',{class:'cols two'},lab('Status',status),lab('किसे देना है',worker)),
     h('div',{class:'cols two'},lab('दुकान का बिल ₹',cost),lab('ग्राहक से लेना ₹',total)),
     h('div',{class:'line earn'},h('span',{},'आपका कमीशन'),profit));
-  const card=h('div',{class:'rec order st-'+o.status,'data-find':[o.code,o.customer_name,o.phone,o.village].join(' ').toLowerCase(),'data-status':o.status},
-    h('div',{class:'head'},h('div',{class:'avatar'},o.customer_name.slice(0,1).toUpperCase()),
-      h('div',{class:'grow'},h('b',{},o.customer_name),h('div',{class:'m'},`#${o.code} • ${when(o.created_at)}`)),badge(ST,o.status)),
-    h('div',{class:'contact'},info('phone',tel(o.phone)),info('location-dot',o.village)),
+  const ord=h('details',{class:'ord'},
+    h('summary',{},h('div',{class:'avatar'},ic(CATS[o.category][0])),
+      h('div',{class:'grow'},h('b',{},o.customer_name),h('div',{class:'m'},`${when(o.created_at)}${o.total!=null?' • ₹'+o.total:''}`)),badge(ST,o.status),ic('chevron-down')),
+    h('div',{class:'contact'},info('phone',tel(o.phone)),info('location-dot',o.village),info('hashtag',o.code)),
     h('div',{class:'box'},h('div',{class:'box-title'},names[o.category]),
       o.lines.map(l=>h('div',{class:'line'},h('span',{},l.name),h('b',{},'× '+l.qty))),
-      o.note&&h('div',{class:'remark'},o.note),
-      h('div',{class:'line sum'},h('span',{},'कुल रकम'),h('b',{},o.total!=null?'₹'+o.total:'बाकी'))),
+      o.note&&h('div',{class:'remark'},o.note)),
     panel);
+  const card=h('div',{class:'rec order st-'+o.status,'data-find':[o.code,o.customer_name,o.phone,o.village,o.note,...o.lines.map(l=>l.name)].join(' ').toLowerCase(),'data-status':o.status,'data-cat':o.category},ord);
   editable(card,async()=>{
     const data={status:status.value,worker_id:worker.value?+worker.value:null,shop_cost:val(cost),total:val(total),commission:earned()};
     await update('orders',o.id,data);Object.assign(o,data);
-    const fresh=orderCard(o,ws);fresh.querySelector('.manage').open=true;card.replaceWith(fresh);
+    const fresh=orderCard(o,ws);fresh.querySelector('.ord').open=true;card.replaceWith(fresh);
   });
   panel.append(card.querySelector(':scope > .actions'));
-  if(w)card.append(h('a',{class:'btn wa',target:'_blank',rel:'noopener',href:`https://wa.me/91${w.phone}?text=${encodeURIComponent(msg)}`},ic('paper-plane'),' WhatsApp भेजें'));
+  if(w)panel.append(h('a',{class:'btn wa',target:'_blank',rel:'noopener',href:`https://wa.me/91${w.phone}?text=${encodeURIComponent(msg)}`},ic('paper-plane'),' WhatsApp भेजें'));
   return card;
 }
 async function orders(body){
   const[os,ws]=await Promise.all([allOrders(),q(db.from('workers').select('*').eq('active',true))]);
   const list=grid(os.map(o=>orderCard(o,ws)),'अभी कोई order नहीं है');
-  const text=h('input',{type:'search',placeholder:'नाम, mobile, गाँव, code'}), status=select({'':'All',...ST},'');
-  const filter=()=>[...list.children].forEach(c=>c.hidden=!((c.dataset.find||'').includes(text.value.toLowerCase())&&(!status.value||c.dataset.status===status.value)));
-  text.oninput=filter;status.onchange=filter;
+  list.classList.add('compact');
+  const text=h('input',{type:'search',placeholder:'नाम, mobile, गाँव, सामान, code खोजें'});
+  const count=h('div',{class:'m'}), pick={status:'',cat:''};
+  const filter=()=>{
+    const t=text.value.toLowerCase();let n=0;
+    for(const c of list.children){c.hidden=!((c.dataset.find||'').includes(t)&&(!pick.status||c.dataset.status===pick.status)&&(!pick.cat||c.dataset.cat===pick.cat));if(!c.hidden&&c.dataset.status)n++}
+    count.textContent=n+' orders';
+  };
+  const chips=(key,opts)=>{
+    const row=h('div',{class:'chips'},Object.entries({'':'All',...opts}).map(([k,n])=>h('button',{type:'button',class:k===''?'on':'',onclick:e=>{
+      pick[key]=k;for(const b of row.children)b.classList.toggle('on',b===e.currentTarget);filter()}},n+(key==='status'&&k?' ('+os.filter(o=>o.status===k).length+')':''))));
+    return row;
+  };
+  text.oninput=filter;
   const percent=num(margin(),{max:50,step:0.5});
-  body.append(h('details',{class:'add-box'},h('summary',{},'कमीशन % : '+margin()),lab('दुकान के बिल पर कितना % जोड़ें',percent),
-    h('p',{class:'m'},'Packet वाले सामान पर कुल दाम MRP से ज़्यादा न रखें।'),
-    h('button',{type:'button',onclick:()=>{if(!leaveOk())return;store.set('gs-margin',percent.value||0);say('✅ Save हो गया');render()}},'Save')),
-    h('div',{class:'tools'},text,status),list);
+  body.append(h('div',{class:'finder-bar'},text,chips('status',{new:'New',sent:'Progress',done:'Completed',cancelled:'Cancelled'}),chips('cat',names),count),list,
+    h('details',{class:'add-box'},h('summary',{},'कमीशन % : '+margin()),lab('दुकान के बिल पर कितना % जोड़ें',percent),
+      h('p',{class:'m'},'Packet वाले सामान पर कुल दाम MRP से ज़्यादा न रखें।'),
+      h('button',{type:'button',onclick:()=>{if(!leaveOk())return;store.set('gs-margin',percent.value||0);say('✅ Save हो गया');render()}},'Save')));
+  filter();
 }
 
 async function upload(file){
