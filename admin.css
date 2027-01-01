@@ -43,3 +43,19 @@ button,.btn{transition:transform .1s,opacity .2s}button:active:not(:disabled),.b
  .msg{bottom:76px}
 }
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}}
+
+/* Order card */
+.rec.order{padding:0;overflow:hidden;border-left:4px solid #f59e0b}
+.order.st-sent{border-left-color:#3b82f6}.order.st-done{border-left-color:#10b981}.order.st-cancelled{border-left-color:#ef4444}
+.order>.head{padding:12px 12px 8px}.order .grow b{font-size:14px}
+.avatar{width:38px;height:38px;flex:none;border-radius:12px;background:#fff3e8;color:#ea580c;display:grid;place-items:center;font-weight:700;font-size:16px}
+.contact{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px}
+.info{display:flex;align-items:center;gap:6px;background:#f1f5f9;border-radius:20px;padding:4px 11px;font-weight:600;font-size:12px}.info i{color:#ea580c}.info a{text-decoration:none;color:var(--t)}
+.box{margin:10px 12px;background:#f8fafc;border:1px solid var(--l);border-radius:12px;padding:4px 10px}
+.box-title{font-size:11px;font-weight:700;color:#ea580c;padding:5px 0}
+.line{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px dashed #dfe5ee}
+.remark{margin:4px 0;padding:7px 9px;background:#fff7ed;border-radius:8px;white-space:pre-line}
+.line.sum b,.earn b{font-size:15px}
+details.manage{border-top:1px solid var(--l);padding:4px 12px}.manage summary{color:var(--g);text-align:center;list-style:none}.manage summary::-webkit-details-marker{display:none}
+.manage[open]{padding-bottom:12px}.earn{margin-top:8px}
+.btn.wa{display:block;text-align:center;margin:0 12px 12px;background:#16a34a}
