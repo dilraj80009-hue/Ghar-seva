@@ -7,31 +7,113 @@
 <meta name="theme-color" content="#0a5c43">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=3" rel="stylesheet">
+<link href="style.css?v=5" rel="stylesheet">
 </head>
 <body class="public">
-<header class="top"><div class="wrap"><a class="logo" href="#/"><i class="fa-solid fa-house-chimney"></i>घर सेवा</a>
-<nav class="menu"><a href="#/">Home</a><a href="#/c/service">मिस्त्री</a><a href="#/c/ration">राशन</a><a href="#/c/sweet">मिठाई</a><a href="#/cricket">Cricket</a><a href="#/orders">My Orders</a></nav>
-<a class="btn light" id="acct" href="#/login">Login</a></div></header>
+<header class="top"><div class="inner">
+<div class="brand"><a class="logo" href="#/"><i class="fa-solid fa-bolt"></i><span><b>घर <em>सेवा</em></b><small>बिजली मिस्त्री और किराना</small></span></a>
+<a class="cartbtn" href="#/cart"><i class="fa-solid fa-bag-shopping"></i> <span id="cartsum">₹0</span></a></div>
+<div class="finder"><a class="place" href="#/account"><i class="fa-solid fa-location-dot"></i> <span id="place">टेढ़ागाछ</span></a>
+<input id="search" type="search" placeholder="मिस्त्री या किराना सामान खोजें…" aria-label="खोजें"></div>
+</div></header>
 <main class="site" id="app">Loading…</main>
-<footer><b>घर सेवा</b><br>गाँव की हर ज़रूरत, एक जगह</footer>
-<nav class="bottom"><a href="#/"><i class="fa-solid fa-house"></i>Home</a><a href="#/c/service"><i class="fa-solid fa-screwdriver-wrench"></i>Services</a><a href="#/orders"><i class="fa-solid fa-box"></i>My Orders</a><a href="#/cricket"><i class="fa-solid fa-trophy"></i>Cricket</a><a href="#/account"><i class="fa-solid fa-user"></i>Account</a></nav>
+<nav class="bottom" id="nav"><a href="#/"><i class="fa-solid fa-house"></i>होम</a><a href="#/service"><i class="fa-solid fa-bolt"></i>मिस्त्री</a><a href="#/c/ration"><i class="fa-solid fa-basket-shopping"></i>किराना</a><a href="#/orders"><i class="fa-solid fa-clipboard-list"></i>ऑर्डर</a><a href="#/account"><i class="fa-solid fa-circle-user"></i>प्रोफ़ाइल</a></nav>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="common.js?v=3"></script>
+<script src="common.js?v=5"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-let me=null, after='#/';
+let me=null, after='#/', items=[], cart={};
+try{cart=JSON.parse(localStorage.getItem('gs-cart'))||{}}catch{}
+const $=id=>document.getElementById(id);
 
 async function loadMe(){
   const{data:{session}}=await db.auth.getSession();
   me=session?(await db.from('profiles').select('*').eq('id',session.user.id).maybeSingle()).data:null;
-  document.getElementById('acct').textContent=me?me.name.split(' ')[0]:'Login';
-  document.getElementById('acct').href=me?'#/account':'#/login';
+  if(me?.village)$('place').textContent=me.village;
 }
 const signIn=(phone,password)=>db.auth.signInWithPassword({email:phone+'@phone.gharseva.app',password});
 function go(hash){if(location.hash===hash)route();else location.hash=hash}
+async function loadItems(){items=await q(db.from('items').select('*').eq('active',true).order('id'))}
 
+const inCart=()=>items.filter(i=>cart[i.id]>0&&i.category!=='service');
+const sum=list=>list.reduce((s,i)=>s+(i.price||0)*cart[i.id],0);
+function saveCart(){
+  try{localStorage.setItem('gs-cart',JSON.stringify(cart))}catch{}
+  const list=inCart(), count=list.reduce((s,i)=>s+cart[i.id],0);
+  $('cartsum').textContent=list.some(i=>i.price==null)?count+' सामान':'₹'+sum(list);
+}
+function setQty(id,n){if(n>0)cart[id]=Math.min(n,500);else delete cart[id];saveCart()}
+
+function stepper(i,redraw){
+  const box=h('div',{});
+  const draw=()=>{const n=cart[i.id]||0;const change=d=>{setQty(i.id,n+d);draw();redraw?.()};
+    box.replaceChildren(n?h('div',{class:'step'},h('button',{type:'button','aria-label':'कम करें',onclick:()=>change(-1)},'−'),h('b',{},String(n)),h('button',{type:'button','aria-label':'बढ़ाएँ',onclick:()=>change(1)},'+'))
+      :h('button',{type:'button',class:'add',onclick:()=>change(1)},'जोड़ें +'))};
+  draw();return box;
+}
+const price=i=>h('div',{class:'price'},h('b',{},i.price!=null?'₹'+i.price:'रेट पूछें'),i.price!=null&&i.mrp>i.price&&h('s',{},'₹'+i.mrp));
+const pic=i=>h('div',{class:'pic'},i.image_url?h('img',{src:i.image_url,alt:i.name,loading:'lazy'}):h('span',{},i.emoji||'🛒'));
+const product=i=>h('div',{class:'product'},
+  i.price!=null&&i.mrp>i.price&&h('span',{class:'off'},Math.round((i.mrp-i.price)/i.mrp*100)+'% OFF'),
+  pic(i),h('small',{},i.unit||'\u00a0'),h('div',{class:'name'},i.name),h('div',{class:'buy'},price(i),stepper(i)));
+const grid=list=>h('div',{class:'products'},list.map(product));
+const services=list=>list.map(i=>h('a',{class:'card row service',href:'#/book/'+i.id},h('span',{class:'emo'},i.emoji||'🔧'),h('b',{class:'grow'},i.name),h('span',{class:'add'},'बुक करें')));
+
+function home(){
+  app.replaceChildren(
+    h('div',{class:'chips'},[['#/c/ration','🛒 किराना'],['#/service','⚡ मिस्त्री'],['#/c/sweet','🍬 मिठाई'],['#/c/wedding','💍 शादी'],['#/cricket','🏏 क्रिकेट']].map(([u,t])=>h('a',{href:u},t))),
+    h('a',{class:'banner',href:'#/c/ration'},h('div',{},h('b',{},'पूरी लिस्ट लिखकर भेजें'),h('span',{},'घर का सारा किराना एक बार में')),ic('arrow-right')),
+    h('h2',{},'किराना सामान'),grid(items.filter(i=>i.category==='ration')),
+    h('h2',{},'मिस्त्री सेवा'),...services(items.filter(i=>i.category==='service')));
+}
+function search(text){
+  const found=items.filter(i=>i.name.toLowerCase().includes(text));
+  app.replaceChildren(h('h2',{},'खोज के नतीजे'),grid(found.filter(i=>i.category!=='service')),...services(found.filter(i=>i.category==='service')),
+    ...(found.length?[]:[h('div',{class:'card'},'यह सामान नहीं मिला। किराना लिस्ट में लिखकर भेजें।')]));
+}
+function needLogin(back){return h('div',{class:'card'},h('p',{},'ऑर्डर करने के लिए पहले Login करें।'),h('button',{onclick:()=>{after=back;go('#/login')}},'Login / Sign Up'))}
+const village=()=>field('village','गाँव / मोहल्ला',{value:me.village});
+async function order(cat,village,lines,note){
+  const code=await q(db.rpc('place_order',{p_category:cat,p_village:village,p_lines:lines,p_note:note}));
+  await loadMe();return code;
+}
+
+async function grocery(){
+  const last=me?(await q(db.rpc('my_orders'))).find(o=>o.category==='ration'&&o.note):null;
+  const list=h('textarea',{name:'note',rows:7,maxlength:3000,required:true,'aria-label':'सामान की लिस्ट',placeholder:'चावल 25 किलो\nआटा 10 किलो\nसाबुन 4'});
+  app.replaceChildren(h('h2',{},'अपनी किराना लिस्ट भेजें'),h('p',{class:'m'},'हर सामान नई लाइन में लिखें। कम से कम ₹1000 का ऑर्डर। कुल दाम हम फ़ोन पर बताएँगे।'),
+    me?form(async v=>{const code=await order('ration',v.village,[],v.note);say('✅ ऑर्डर मिल गया: '+code);go('#/orders')},
+      list,last&&h('button',{type:'button',class:'light',onclick:()=>{list.value=last.note}},'पिछली लिस्ट भरें'),village(),h('button',{class:'big'},'लिस्ट भेजें'))
+    :needLogin('#/c/ration'),
+    h('h2',{},'या सामान चुनें'),grid(items.filter(i=>i.category==='ration')));
+}
+function section(cat){app.replaceChildren(h('h2',{},CATS[cat][1]),grid(items.filter(i=>i.category===cat)))}
+function serviceList(){app.replaceChildren(h('h2',{},'मिस्त्री बुलाएँ'),...services(items.filter(i=>i.category==='service')))}
+function book(id){
+  const i=items.find(x=>x.id===id&&x.category==='service');
+  if(!i)return serviceList();
+  app.replaceChildren(h('h2',{},i.name),me?form(async v=>{const code=await order('service',v.village,[{id:i.id,qty:1}],v.note);say('✅ बुकिंग मिल गई: '+code);go('#/orders')},
+    h('textarea',{name:'note',rows:4,maxlength:1000,placeholder:'क्या खराब है? लिखें','aria-label':'क्या खराब है'}),village(),h('button',{class:'big'},'बुक करें')):needLogin('#/book/'+id));
+}
+function cartPage(){
+  const list=inCart();
+  if(!list.length){app.replaceChildren(h('h2',{},'आपका Cart'),h('div',{class:'card'},'Cart खाली है। ',h('a',{href:'#/'},'सामान देखें')));return}
+  const total=h('b',{});
+  const draw=()=>{if(!inCart().length)return route();total.textContent=inCart().some(i=>i.price==null)?'कुल दाम: फ़ोन पर confirm होगा':'कुल: ₹'+sum(inCart())};
+  const rows=list.map(i=>h('div',{class:'card row'},h('span',{class:'emo'},i.emoji||'🛒'),h('div',{class:'grow'},h('b',{},i.name),price(i)),stepper(i,draw)));
+  app.replaceChildren(h('h2',{},'आपका Cart'),...rows,h('div',{class:'card'},total),
+    me?form(async v=>{
+      const codes=[];
+      for(const cat of [...new Set(inCart().map(i=>i.category))]){
+        const group=inCart().filter(i=>i.category===cat);
+        codes.push(await order(cat,v.village,group.map(i=>({id:i.id,qty:cart[i.id]})),''));
+        group.forEach(i=>setQty(i.id,0));
+      }
+      say('✅ ऑर्डर मिल गया: '+codes.join(', '));go('#/orders');
+    },village(),h('button',{class:'big'},'ऑर्डर करें')):needLogin('#/cart'));
+  draw();
+}
 function authPage(signup){
   const done=async v=>{
     const{error}=await signIn(v.phone,v.password);
@@ -48,56 +130,22 @@ function authPage(signup){
     !signup&&h('p',{class:'m'},'Password भूल गए? हमें फ़ोन करें।')));
 }
 
-function home(){
-  app.replaceChildren(
-    h('section',{class:'hero'},h('h1',{},'गाँव की हर ज़रूरत, घर बैठे'),h('p',{},'मिस्त्री, राशन, मिठाई और शादी का ऑर्डर एक जगह।'),
-      h('a',{class:'btn alt',href:'#/c/service'},'Book Now')),
-    h('h2',{},'Services'),h('div',{class:'grid'},
-      Object.entries(CATS).map(([k,[i,n,e]])=>h('a',{class:'tile',href:'#/c/'+k},h('span',{},ic(i)),n,h('small',{},e))),
-      h('a',{class:'tile',href:'#/cricket'},h('span',{},ic('trophy')),'क्रिकेट चैलेंज',h('small',{},'Free Matches'))),
-    h('p',{class:'m'},'Payment: काम या सामान मिलने पर Cash.'));
-}
-
-async function category(cat){
-  const items=await q(db.from('items').select('*').eq('category',cat).eq('active',true).order('id'));
-  const service=cat==='service';
-  const list=items.map(i=>h('label',{class:'card row'},
-    i.image_url&&h('img',{class:'ph',src:i.image_url,alt:i.name,loading:'lazy'}),
-    h('div',{class:'grow'},h('b',{},i.name),!service&&h('div',{class:'m'},(i.price!=null?'₹'+i.price:'Rate फ़ोन पर')+(i.unit?' / '+i.unit:''))),
-    service?h('input',{type:'checkbox','data-id':i.id}):h('input',{class:'qty',type:'number',min:0,max:500,placeholder:'Qty','aria-label':i.name+' Qty','data-id':i.id})));
-  app.replaceChildren(h('h2',{},CATS[cat][1]),
-    me?form(async(v,f)=>{
-      const lines=[...f.querySelectorAll('[data-id]')].map(x=>({id:+x.dataset.id,qty:x.type==='checkbox'?(x.checked?1:0):Math.floor(+x.value)})).filter(x=>x.qty>0);
-      const code=await q(db.rpc('place_order',{p_category:cat,p_village:v.village,p_lines:lines,p_note:v.note}));
-      await loadMe();say('✅ Order मिल गया: '+code);go('#/orders');
-    },list,
-      h('textarea',{name:'note',rows:3,maxlength:1000,placeholder:service?'क्या खराब है? लिखें':'और कुछ चाहिए तो यहाँ लिखें','aria-label':'Details'}),
-      field('village','गाँव / मोहल्ला',{value:me.village}),
-      h('button',{class:'big'},'Place Order'))
-    :h('div',{},list.map(x=>{x.querySelector('input').remove();return x}),
-      h('div',{class:'card'},h('p',{},'Order करने के लिए पहले Login करें।'),h('button',{onclick:()=>{after='#/c/'+cat;go('#/login')}},'Login / Sign Up'))));
-}
-
 async function myOrders(){
   if(!me){after='#/orders';return authPage(false)}
   const rows=await q(db.rpc('my_orders'));
-  app.replaceChildren(h('div',{class:'row between'},h('h2',{},'My Orders'),h('button',{class:'light',onclick:()=>route()},ic('rotate'),' Refresh')),
-    ...(rows.length?rows.map(o=>h('div',{class:'card'},
+  app.replaceChildren(h('h2',{},'मेरे ऑर्डर'),...(rows.length?rows.map(o=>h('div',{class:'card'},
       h('div',{class:'row between'},h('b',{},CATS[o.category][1]),badge(ST,o.status)),
       h('div',{class:'m'},`#${o.code} • ${when(o.created_at)} • ${o.village}`),
-      o.lines.map(l=>h('div',{},`${l.name} × ${l.qty}`)),o.note&&h('div',{},o.note),
-      o.total!=null&&h('b',{},'Total: ₹'+o.total)))
-    :[h('div',{class:'card'},'अभी कोई order नहीं है। ',h('a',{href:'#/'},'Order करें'))]));
+      o.lines.map(l=>h('div',{},`${l.name} × ${l.qty}`)),o.note&&h('div',{class:'note'},o.note),
+      h('b',{},o.total!=null?'कुल: ₹'+o.total:'कुल दाम: फ़ोन पर confirm होगा')))
+    :[h('div',{class:'card'},'अभी कोई ऑर्डर नहीं है।')]));
 }
-
 function accountPage(){
   if(!me){after='#/account';return authPage(false)}
-  app.replaceChildren(h('div',{class:'narrow'},h('h2',{},'My Account'),
-    h('div',{class:'card'},h('b',{},me.name),h('div',{},me.phone),me.village&&h('div',{class:'m'},me.village)),
-    h('a',{class:'btn',href:'#/orders'},'My Orders'),' ',
-    h('button',{class:'del',onclick:async()=>{await db.auth.signOut();await loadMe();go('#/')}},'Logout')));
+  app.replaceChildren(h('h2',{},'प्रोफ़ाइल'),h('div',{class:'card'},h('b',{},me.name),h('div',{},me.phone),me.village&&h('div',{class:'m'},me.village)),
+    h('a',{class:'btn',href:'#/orders'},'मेरे ऑर्डर'),' ',
+    h('button',{class:'del',onclick:async()=>{await db.auth.signOut();me=null;go('#/')}},'Logout'));
 }
-
 async function cricket(){
   const rows=await q(db.rpc('list_challenges'));
   const adult=()=>h('label',{},h('input',{type:'checkbox',required:true}),'मैं 18 साल या उससे बड़ा हूँ');
@@ -119,12 +167,17 @@ async function cricket(){
       field('date','Date',{type:'date'}),adult(),h('button',{class:'big'},'Post Challenge')));
 }
 
-function route(){
+async function route(){
   const[,a,b]=location.hash.split('/');
-  scrollTo(0,0);
-  const run=a==='c'&&CATS[b]?category(b):a==='cricket'?cricket():a==='orders'?myOrders():a==='account'?accountPage():a==='login'?authPage(false):a==='signup'?authPage(true):home();
-  Promise.resolve(run).catch(e=>{console.error(e);say('कुछ गड़बड़ हुई। दोबारा कोशिश करें।')});
+  scrollTo(0,0);$('search').value='';
+  const tab=a==='service'||a==='book'?'#/service':a==='c'&&b==='ration'?'#/c/ration':a==='orders'?'#/orders':['account','login','signup'].includes(a)?'#/account':!a?'#/':'';
+  for(const l of $('nav').children)l.classList.toggle('on',l.getAttribute('href')===tab);
+  try{
+    await loadItems();saveCart();
+    await(a==='c'&&b==='ration'?grocery():a==='c'&&CATS[b]&&b!=='service'?section(b):a==='service'||(a==='c'&&b==='service')?serviceList():a==='book'?book(+b):a==='cart'?cartPage():a==='cricket'?cricket():a==='orders'?myOrders():a==='account'?accountPage():a==='login'?authPage(false):a==='signup'?authPage(true):home());
+  }catch(e){console.error(e);say('कुछ गड़बड़ हुई। दोबारा कोशिश करें।')}
 }
+$('search').addEventListener('input',e=>{const t=e.target.value.trim().toLowerCase();if(t)search(t);else route()});
 addEventListener('hashchange',route);
 loadMe().finally(route);
 </script>
