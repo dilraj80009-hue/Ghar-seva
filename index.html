@@ -130,16 +130,38 @@ function authPage(signup){
     !signup&&h('p',{class:'m'},h('a',{href:'#/contact'},'Password भूल गए?'))));
 }
 
-async function myOrders(){
-  if(!me){after='#/orders';return authPage(false)}
-  const rows=await q(db.rpc('my_orders'));
-  app.replaceChildren(h('h2',{},'मेरे ऑर्डर'),...(rows.length?rows.map(o=>h('div',{class:'card'},
+let seen='';
+const orderCards=rows=>rows.length?rows.map(o=>h('div',{class:'card'},
       h('div',{class:'row between'},h('b',{},CATS[o.category][1]),badge(ST,o.status)),
       h('div',{class:'m'},`#${o.code} • ${when(o.created_at)} • ${o.village}`),
       o.lines.map(l=>h('div',{},`${l.name} × ${l.qty}`)),o.note&&h('div',{class:'note'},o.note),
       h('b',{},o.total!=null?'कुल: ₹'+o.total:'कुल दाम: फ़ोन पर confirm होगा')))
-    :[h('div',{class:'card'},'अभी कोई ऑर्डर नहीं है।')]));
+    :[h('div',{class:'card'},'अभी कोई ऑर्डर नहीं है।')];
+async function myOrders(){
+  if(!me){after='#/orders';return authPage(false)}
+  const rows=await q(db.rpc('my_orders'));
+  seen=JSON.stringify(rows);
+  app.replaceChildren(h('div',{class:'row between'},h('h2',{},'मेरे ऑर्डर'),h('button',{class:'light',onclick:()=>route()},ic('rotate'),' Refresh')),
+    h('div',{id:'orderlist'},orderCards(rows)));
 }
+// खुले हुए ऑर्डर पेज को अपने-आप ताज़ा रखें
+let checking=false;
+async function checkOrders(){
+  if(checking||!me||document.hidden||location.hash!=='#/orders'||!$('orderlist')||$('search').value)return;
+  checking=true;
+  try{
+    const{data,error}=await db.rpc('my_orders');
+    const box=$('orderlist');
+    if(!error&&box&&JSON.stringify(data)!==seen){seen=JSON.stringify(data);box.replaceChildren(...orderCards(data));say('आपका ऑर्डर update हुआ')}
+  }finally{checking=false}
+}
+setInterval(checkOrders,15000);
+// app पर वापस आने पर ताज़ा करें (जहाँ form न भरा जा रहा हो)
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)return;
+  if(location.hash==='#/orders')checkOrders();
+  else if(['','#/','#/c/sweet','#/c/wedding','#/service','#/cart'].includes(location.hash)&&!$('search').value&&!app.querySelector('input:not([value=""]),textarea'))route();
+});
 const MENU=[['orders','clipboard-list','मेरे ऑर्डर','My Orders'],['how','route','कैसे काम करता है','How it works'],['help','circle-question','मदद / सवाल-जवाब','Help & FAQ'],['contact','headset','संपर्क करें','Contact Us'],['about','circle-info','हमारे बारे में','About'],['privacy','shield-halved','Privacy और नियम','Privacy & Terms']];
 function accountPage(){
   app.replaceChildren(h('h2',{},'प्रोफ़ाइल'),
