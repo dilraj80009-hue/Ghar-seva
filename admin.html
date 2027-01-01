@@ -4,104 +4,143 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>घर सेवा Admin</title>
-<meta name="theme-color" content="#0a5c43">
+<meta name="theme-color" content="#0f172a">
 <meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
 <link href="style.css?v=5" rel="stylesheet">
+<link href="admin.css?v=6" rel="stylesheet">
 </head>
-<body>
-<div id="app">Loading…</div>
+<body class="admin">
+<div id="app"><div class="spin"></div></div>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="common.js?v=5"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-admin'}});
-const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],users:['users','Customers'],items:['tags','Items & Rates'],workers:['user-gear','Workers'],matches:['trophy','Cricket']};
-let tab='dash';
+const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket']};
+const MAIN=['dash','orders','items','users'];
+let tab='dash', run=0;
 const names=Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v[1]]));
+const store={get:(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
 
-function login(){
-  app.replaceChildren(h('main',{class:'site narrow'},h('h2',{},'Admin Login'),form(async v=>{await q(db.auth.signInWithPassword(v));await render()},
-    field('email','Email',{type:'email',autocomplete:'username'}),field('password','Password',{type:'password',autocomplete:'current-password'}),h('button',{class:'big'},'Login'))));
+// Click sound
+let audio;
+function tick(){
+  if(store.get('gs-sound','on')!=='on')return;
+  try{audio??=new AudioContext();const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+    o.frequency.value=660;g.gain.setValueAtTime(.06,t);g.gain.exponentialRampToValueAtTime(.001,t+.07);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.08)}catch{}
 }
-const logout=async()=>{await db.auth.signOut();login()};
-async function render(){
-  const{data:{session}}=await db.auth.getSession();
-  if(!session)return login();
-  if(!await q(db.rpc('is_admin'))){await logout();say('यह admin account नहीं है');return}
-  const body=h('main',{class:'panel'});
-  const current=tab;
-  await({dash,orders,users,items,workers,matches})[current](body);
-  if(current!==tab)return;
-  body.prepend(h('div',{class:'row between'},h('h1',{},TABS[current][1]),h('button',{class:'light',onclick:render},ic('rotate'),' Refresh')));
-  app.replaceChildren(h('div',{class:'shell'},h('aside',{class:'side'},h('div',{class:'logo'},ic('house-chimney'),'घर सेवा Admin'),
-    Object.entries(TABS).map(([k,[i,n]])=>h('button',{class:k===tab?'on':'',onclick:()=>{tab=k;render()}},ic(i),' '+n)),
-    h('button',{onclick:logout},ic('right-from-bracket'),' Logout')),body));
+addEventListener('click',e=>{if(e.target.closest('button,.btn,summary'))tick()},true);
+const unsaved=()=>document.querySelector('.dirty');
+const leaveOk=()=>!unsaved()||confirm('कुछ बदलाव Save नहीं हुए हैं। छोड़ दें?');
+addEventListener('beforeunload',e=>{if(unsaved())e.preventDefault()});
+async function busy(button,work){
+  button.disabled=true;button.classList.add('busy');
+  try{return await work()}finally{button.disabled=false;button.classList.remove('busy')}
 }
-const table=(heads,rows)=>h('div',{class:'card table'},h('table',{},h('thead',{},h('tr',{},heads.map(x=>h('th',{},x)))),
-  h('tbody',{},rows.length?rows.map(r=>h('tr',{},r.map(c=>h('td',{},c)))):h('tr',{},h('td',{colspan:heads.length},'अभी कुछ नहीं है')))));
-async function change(t,id,data){await q(db.from(t).update(data).eq('id',id));say('Saved')}
-const remove=(t,id)=>h('button',{class:'del',onclick:async()=>{if(confirm('Delete करें?')){await q(db.from(t).delete().eq('id',id));render()}}},'Delete');
-const select=(opts,val,onchange)=>h('select',{onchange:e=>onchange(e.target.value)},Object.entries(opts).map(([k,n])=>h('option',{value:k,selected:String(val??'')===k},n)));
+
+// हर card: बदलाव करें, फिर Save दबाएँ
+function editable(card,onSave,...more){
+  const save=h('button',{type:'button',class:'save',disabled:true},ic('check'),' Save');
+  const touched=()=>{card.classList.add('dirty');save.disabled=false};
+  card.addEventListener('input',touched);card.addEventListener('change',touched);
+  save.onclick=async()=>{
+    try{await busy(save,onSave);card.classList.remove('dirty');save.disabled=true;say('✅ Save हो गया')}catch(e){console.error(e)}
+  };
+  card.append(h('div',{class:'actions'},save,...more));
+  return card;
+}
+const lab=(text,control)=>h('label',{class:'lab'},text,control);
+const num=(v,extra={})=>h('input',{type:'number',min:0,value:v,...extra});
+const val=x=>x.value===''?null:+x.value;
+const select=(opts,v)=>h('select',{},Object.entries(opts).map(([k,n])=>h('option',{value:k,selected:String(v??'')===k},n)));
+const update=(t,id,data)=>q(db.from(t).update(data).eq('id',id));
+const remove=(t,id)=>h('button',{type:'button',class:'del','aria-label':'Delete',onclick:async e=>{
+  if(!confirm('Delete करें?'))return;await busy(e.currentTarget,()=>q(db.from(t).delete().eq('id',id)));say('Delete हो गया');render()}},ic('trash'));
 const tel=p=>h('a',{href:'tel:+91'+p},p);
 const allOrders=()=>q(db.from('orders').select('*').order('id',{ascending:false}).limit(1000));
+const grid=(list,empty='अभी कुछ नहीं है')=>h('div',{class:'a-grid'},list.length?list:h('div',{class:'rec'},empty));
+const searchBox=(ph,cards)=>h('input',{type:'search',placeholder:ph,oninput:e=>{const t=e.target.value.toLowerCase();cards.forEach(c=>c.hidden=!c.dataset.find.includes(t))}});
 
-async function dash(body){
-  const[os,users]=await Promise.all([allOrders(),q(db.from('profiles').select('id').limit(1000))]);
-  const done=os.filter(o=>o.status==='done');
-  const stat=(n,v)=>h('div',{class:'card stat'},h('span',{class:'m'},n),h('b',{},String(v)));
-  body.append(h('div',{class:'stats'},stat('Total Orders',os.length),stat('New Orders',os.filter(o=>o.status==='new').length),stat('In Progress',os.filter(o=>o.status==='sent').length),
-    stat('Completed',done.length),stat('Customers',users.length),stat('Sales','₹'+done.reduce((s,o)=>s+Number(o.total||0),0)),stat('Commission','₹'+done.reduce((s,o)=>s+Number(o.commission),0))),
-    h('h2',{},'Recent Orders'),table(['Order','Customer','Service','Status','Time'],os.slice(0,8).map(o=>['#'+o.code,o.customer_name,names[o.category],badge(ST,o.status),when(o.created_at)])));
+function login(){
+  app.replaceChildren(h('main',{class:'site narrow'},h('h2',{},'Admin Login'),form(async v=>{await q(db.auth.signInWithPassword(v));await start()},
+    field('email','Email',{type:'email',autocomplete:'username'}),field('password','Password',{type:'password',autocomplete:'current-password'}),h('button',{class:'big'},'Login'))));
+}
+const logout=async()=>{if(!leaveOk())return;await db.auth.signOut();login()};
+function go(k){if(!leaveOk())return;tab=k;render()}
+const soundLabel=()=>store.get('gs-sound','on')==='on'?'Click Sound: On':'Click Sound: Off';
+const soundButton=()=>h('button',{class:'sound',onclick:e=>{store.set('gs-sound',store.get('gs-sound','on')==='on'?'off':'on');document.querySelectorAll('.sound span').forEach(x=>x.textContent=soundLabel())}},ic('volume-high'),h('span',{},soundLabel()));
+
+async function start(){
+  const{data:{session}}=await db.auth.getSession();
+  if(!session)return login();
+  if(!await q(db.rpc('is_admin'))){await db.auth.signOut();login();say('यह admin account नहीं है');return}
+  const tabButton=(k)=>h('button',{'data-tab':k,onclick:()=>{sheet.classList.remove('open');go(k)}},ic(TABS[k][0]),' '+TABS[k][1]);
+  const out=()=>h('button',{onclick:logout},ic('right-from-bracket'),' Logout');
+  const sheet=h('div',{class:'a-sheet',onclick:e=>{if(e.target===sheet)sheet.classList.remove('open')}},
+    h('div',{},Object.keys(TABS).filter(k=>!MAIN.includes(k)).map(tabButton),soundButton(),out()));
+  app.replaceChildren(
+    h('aside',{class:'a-side'},h('div',{class:'a-brand'},ic('bolt'),'घर सेवा Admin'),Object.keys(TABS).map(tabButton),soundButton(),out()),
+    h('header',{class:'a-top'},h('h1',{id:'title'}),h('button',{class:'light',onclick:e=>{if(leaveOk())busy(e.currentTarget,render)}},ic('rotate'),' Refresh')),
+    h('main',{class:'a-main',id:'main'}),sheet,
+    h('nav',{class:'a-nav'},MAIN.map(tabButton),h('button',{'data-tab':'more',onclick:()=>sheet.classList.toggle('open')},ic('ellipsis'),' More')));
+  await render();
+}
+async function render(){
+  const mine=++run, main=document.getElementById('main'), body=h('div',{});
+  document.getElementById('title').textContent=TABS[tab][1];
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab||(b.dataset.tab==='more'&&!MAIN.includes(tab))));
+  main.replaceChildren(h('div',{class:'spin','aria-label':'Loading'}));
+  try{await({dash,orders,items,users,workers,matches})[tab](body)}
+  catch(e){console.error(e);body.replaceChildren(h('div',{class:'rec'},'Load नहीं हुआ। Refresh दबाएँ।'))}
+  if(mine===run)main.replaceChildren(body);
 }
 
-const margin=()=>{try{return Number(localStorage.getItem('gs-margin')??5)}catch{return 5}};
-async function money(o,data){
-  const next={...o,...data};
-  if(next.shop_cost!=null&&next.total!=null)data.commission=Number(next.total)-Number(next.shop_cost);
-  await change('orders',o.id,data);Object.assign(o,data);
+async function dash(body){
+  const[os,ps]=await Promise.all([allOrders(),q(db.from('profiles').select('id').limit(1000))]);
+  const done=os.filter(o=>o.status==='done');
+  const stat=(i,n,v)=>h('div',{class:'a-stat'},h('span',{},ic(i),n),h('b',{},String(v)));
+  body.append(h('div',{class:'a-stats'},stat('bell','New',os.filter(o=>o.status==='new').length),stat('truck','Progress',os.filter(o=>o.status==='sent').length),stat('check','Completed',done.length),
+    stat('box','Orders',os.length),stat('users','Customers',ps.length),stat('indian-rupee-sign','Sales','₹'+done.reduce((s,o)=>s+Number(o.total||0),0)),stat('coins','Commission','₹'+done.reduce((s,o)=>s+Number(o.commission),0))),
+    h('h2',{},'Recent Orders'),grid(os.slice(0,8).map(o=>h('div',{class:'rec',onclick:()=>go('orders')},
+      h('div',{class:'head'},h('b',{},o.customer_name),badge(ST,o.status)),h('div',{class:'m'},`${names[o.category]} • ${when(o.created_at)} • #${o.code}`)))));
+}
+
+const margin=()=>Number(store.get('gs-margin',5));
+function orderCard(o,ws){
+  const status=select(ST,o.status), worker=select({'':'— चुनें —',...Object.fromEntries(ws.map(w=>[w.id,`${w.name} (${w.skill||''})`]))},o.worker_id);
+  const cost=num(o.shop_cost), total=num(o.total), profit=h('b',{},'₹'+o.commission);
+  const earned=()=>val(cost)!=null&&val(total)!=null?val(total)-val(cost):Number(o.commission);
+  const show=()=>{profit.textContent='₹'+earned();profit.className=earned()<0?'loss':''};
+  cost.oninput=()=>{if(val(cost)!=null)total.value=Math.round(val(cost)*(1+margin()/100));show()};
+  total.oninput=show;
+  const w=ws.find(x=>x.id===o.worker_id);
+  const msg=`Order ${o.code}\n${names[o.category]}\n${o.lines.map(l=>l.name+' x '+l.qty).join('\n')}\n${o.note||''}\n${o.customer_name}, ${o.village}\n${o.phone}`;
+  const card=h('div',{class:'rec','data-find':[o.code,o.customer_name,o.phone,o.village].join(' ').toLowerCase(),'data-status':o.status},
+    h('div',{class:'head'},h('b',{},o.customer_name),badge(ST,o.status)),
+    h('div',{class:'m'},`${names[o.category]} • ${when(o.created_at)} • #${o.code}`),
+    h('div',{},tel(o.phone),' • '+o.village),
+    h('div',{class:'note'},o.lines.map(l=>h('div',{},`${l.name} × ${l.qty}`)),o.note),
+    h('div',{class:'cols two'},lab('Status',status),lab('किसे देना है',worker)),
+    h('div',{class:'cols'},lab('दुकान बिल ₹',cost),lab('ग्राहक से ₹',total),lab('कमीशन',h('div',{},profit))));
+  return editable(card,async()=>{
+    const data={status:status.value,worker_id:worker.value?+worker.value:null,shop_cost:val(cost),total:val(total),commission:earned()};
+    await update('orders',o.id,data);Object.assign(o,data);
+    const fresh=orderCard(o,ws);card.replaceWith(fresh);
+  },w&&h('a',{class:'btn alt',target:'_blank',rel:'noopener',href:`https://wa.me/91${w.phone}?text=${encodeURIComponent(msg)}`},'WhatsApp'));
 }
 async function orders(body){
   const[os,ws]=await Promise.all([allOrders(),q(db.from('workers').select('*').eq('active',true))]);
-  const out=h('div',{});
-  let text='',status='';
-  const draw=()=>out.replaceChildren(table(['Order','Customer','Details','Status','Assign','दुकान का बिल ₹','ग्राहक से लेना ₹','आपका कमीशन ₹'],
-    os.filter(o=>(!status||o.status===status)&&[o.code,o.customer_name,o.phone,o.village].join(' ').toLowerCase().includes(text)).map(o=>{
-      const w=ws.find(x=>x.id===o.worker_id);
-      const msg=`Order ${o.code}\n${names[o.category]}\n${o.lines.map(l=>l.name+' x '+l.qty).join('\n')}\n${o.note||''}\n${o.customer_name}, ${o.village}\n${o.phone}`;
-      return [h('div',{},h('b',{},'#'+o.code),h('div',{class:'m'},when(o.created_at)),h('div',{class:'m'},names[o.category])),
-        h('div',{},o.customer_name,h('div',{},tel(o.phone)),h('div',{class:'m'},o.village)),
-        h('div',{class:'note'},o.lines.map(l=>h('div',{},`${l.name} × ${l.qty}`)),o.note),
-        select(ST,o.status,async v=>{await change('orders',o.id,{status:v});o.status=v;draw()}),
-        h('div',{},select({'':'— Select —',...Object.fromEntries(ws.map(x=>[x.id,`${x.name} (${x.skill||''})`]))},o.worker_id,async v=>{await change('orders',o.id,{worker_id:v?+v:null});o.worker_id=v?+v:null;draw()}),
-          w&&h('a',{class:'btn',target:'_blank',rel:'noopener',href:`https://wa.me/91${w.phone}?text=${encodeURIComponent(msg)}`},'WhatsApp')),
-        h('input',{type:'number',min:0,value:o.shop_cost,'aria-label':'दुकान का बिल',onchange:async e=>{
-          const c=e.target.value===''?null:+e.target.value;
-          await money(o,c==null?{shop_cost:c}:{shop_cost:c,total:Math.round(c*(1+margin()/100))});draw()}}),
-        h('input',{type:'number',min:0,value:o.total,'aria-label':'ग्राहक से लेना',onchange:async e=>{await money(o,{total:e.target.value===''?null:+e.target.value});draw()}}),
-        h('b',{class:o.commission<0?'loss':''},'₹'+o.commission)];
-    })));
-  body.append(h('div',{class:'two'},h('input',{type:'search',placeholder:'Search: नाम, mobile, गाँव, code',oninput:e=>{text=e.target.value.toLowerCase();draw()}}),
-    select({'':'All Status',...ST},'',v=>{status=v;draw()})),out);
-  body.insertBefore(h('div',{class:'card'},h('label',{},'कमीशन % (दुकान के बिल पर अपने-आप जुड़ेगा)',
-    h('input',{type:'number',min:0,max:50,step:0.5,value:margin(),onchange:e=>{try{localStorage.setItem('gs-margin',e.target.value||0)}catch{}say('Saved')}})),
-    h('div',{class:'m'},'Packet वाले सामान पर कुल दाम MRP से ज़्यादा न रखें।')),out);
-  draw();
-}
-
-async function users(body){
-  const[ps,os]=await Promise.all([q(db.from('profiles').select('*').order('created_at',{ascending:false}).limit(1000)),allOrders()]);
-  const out=h('div',{});
-  const draw=t=>out.replaceChildren(table(['Name','Mobile','गाँव','Joined','Orders','Password'],
-    ps.filter(p=>[p.name,p.phone,p.village].join(' ').toLowerCase().includes(t)).map(p=>{
-      const mine=os.filter(o=>o.user_id===p.id);
-      return [p.name,tel(p.phone),p.village||'—',when(p.created_at),
-        mine.length?h('details',{},h('summary',{},mine.length+' orders'),mine.map(o=>h('div',{},`#${o.code} • ${names[o.category]} • ${ST[o.status]}`))):'0',
-        h('button',{class:'light',onclick:async()=>{const password=prompt(p.name+' का नया password (कम से कम 6)');if(password){await account(db,{action:'reset',user_id:p.id,password});say('Password बदल गया')}}},'Reset')];
-    })));
-  body.append(h('input',{type:'search',placeholder:'Search customer',oninput:e=>draw(e.target.value.toLowerCase())}),out);
-  draw('');
+  const list=grid(os.map(o=>orderCard(o,ws)),'अभी कोई order नहीं है');
+  const text=h('input',{type:'search',placeholder:'नाम, mobile, गाँव, code'}), status=select({'':'All',...ST},'');
+  const filter=()=>[...list.children].forEach(c=>c.hidden=!((c.dataset.find||'').includes(text.value.toLowerCase())&&(!status.value||c.dataset.status===status.value)));
+  text.oninput=filter;status.onchange=filter;
+  const percent=num(margin(),{max:50,step:0.5});
+  body.append(h('details',{class:'add-box'},h('summary',{},'कमीशन % : '+margin()),lab('दुकान के बिल पर कितना % जोड़ें',percent),
+    h('p',{class:'m'},'Packet वाले सामान पर कुल दाम MRP से ज़्यादा न रखें।'),
+    h('button',{type:'button',onclick:()=>{if(!leaveOk())return;store.set('gs-margin',percent.value||0);say('✅ Save हो गया');render()}},'Save')),
+    h('div',{class:'tools'},text,status),list);
 }
 
 async function upload(file){
@@ -111,34 +150,68 @@ async function upload(file){
   return db.storage.from('photos').getPublicUrl(name).data.publicUrl;
 }
 const photoInput=(extra)=>h('input',{type:'file',accept:'image/jpeg,image/png,image/webp',...extra});
+function itemCard(i){
+  const name=h('input',{value:i.name}), price=num(i.price), mrp=num(i.mrp), unit=h('input',{value:i.unit}), photo=photoInput();
+  const show=h('input',{type:'checkbox',checked:i.active});
+  const picture=i.image_url?h('img',{class:'thumb',src:i.image_url,alt:''}):h('div',{class:'thumb'},i.emoji||'🛒');
+  const card=h('div',{class:'rec','data-find':i.name.toLowerCase(),'data-cat':i.category},
+    h('div',{class:'head'},picture,h('div',{class:'grow'},h('b',{},i.name),h('div',{class:'m'},names[i.category])),h('label',{},show,'Show')),
+    h('div',{class:'cols'},lab('Rate ₹',price),lab('MRP ₹',mrp),lab('Unit',unit)),
+    h('details',{},h('summary',{},'नाम / फ़ोटो बदलें'),lab('नाम',name),lab('फ़ोटो (2MB तक)',photo)));
+  return editable(card,async()=>{
+    const data={name:name.value.trim(),price:val(price),mrp:val(mrp),unit:unit.value||null,active:show.checked};
+    if(photo.files[0])data.image_url=await upload(photo.files[0]);
+    await update('items',i.id,data);Object.assign(i,data);card.replaceWith(itemCard(i));
+  },remove('items',i.id));
+}
 async function items(body){
   const rows=await q(db.from('items').select('*').order('category').order('id'));
-  body.append(form(async(v,f)=>{
+  const list=grid(rows.map(itemCard));
+  const text=h('input',{type:'search',placeholder:'सामान खोजें'}), cat=select({'':'All',...names},'');
+  const filter=()=>[...list.children].forEach(c=>c.hidden=!((c.dataset.find||'').includes(text.value.toLowerCase())&&(!cat.value||c.dataset.cat===cat.value)));
+  text.oninput=filter;cat.onchange=filter;
+  body.append(h('details',{class:'add-box'},h('summary',{},'+ नया सामान जोड़ें'),form(async(v,f)=>{
     const url=await upload(f.photo.files[0]);
-    await q(db.from('items').insert({category:v.category,name:v.name,price:v.price||null,mrp:v.mrp||null,emoji:v.emoji||null,unit:v.unit||null,image_url:url}));render();
-  },h('h3',{},'Add New Item'),h('div',{class:'two'},h('select',{name:'category'},Object.entries(names).map(([k,n])=>h('option',{value:k},n))),field('name','Item Name'),
-    field('price','हमारा Rate ₹',{type:'number',min:0,required:false}),field('mrp','MRP ₹',{type:'number',min:0,required:false}),field('emoji','Emoji (🍚)',{required:false,maxlength:4}),field('unit','Unit (kg, packet)',{required:false}),photoInput({name:'photo'})),h('button',{},'Add Item')),
-  table(['Category','Photo','Name','Rate ₹','MRP ₹','Show',''],rows.map(i=>[names[i.category],
-    h('div',{},i.image_url&&h('img',{class:'ph',src:i.image_url,alt:i.name}),photoInput({onchange:async e=>{const u=await upload(e.target.files[0]);if(u){await change('items',i.id,{image_url:u});render()}}})),
-    h('input',{value:i.name,'aria-label':'Name',onchange:e=>change('items',i.id,{name:e.target.value})}),
-    h('input',{type:'number',min:0,value:i.price,'aria-label':'Rate',onchange:e=>change('items',i.id,{price:e.target.value||null})}),
-    h('input',{type:'number',min:0,value:i.mrp,'aria-label':'MRP',onchange:e=>change('items',i.id,{mrp:e.target.value||null})}),
-    h('input',{type:'checkbox',checked:i.active,'aria-label':'Show',onchange:e=>change('items',i.id,{active:e.target.checked})}),remove('items',i.id)])));
+    await q(db.from('items').insert({category:v.category,name:v.name,price:v.price||null,mrp:v.mrp||null,emoji:v.emoji||null,unit:v.unit||null,image_url:url}));say('✅ जुड़ गया');render();
+  },h('select',{name:'category'},Object.entries(names).map(([k,n])=>h('option',{value:k},n))),field('name','Item Name'),
+    h('div',{class:'cols two'},field('price','Rate ₹',{type:'number',min:0,required:false}),field('mrp','MRP ₹',{type:'number',min:0,required:false}),field('emoji','Emoji',{required:false,maxlength:4}),field('unit','Unit',{required:false})),
+    photoInput({name:'photo'}),h('button',{class:'big'},'Save Item'))),h('div',{class:'tools'},text,cat),list);
+}
+
+async function users(body){
+  const[ps,os]=await Promise.all([q(db.from('profiles').select('*').order('created_at',{ascending:false}).limit(1000)),allOrders()]);
+  const cards=ps.map(p=>{
+    const mine=os.filter(o=>o.user_id===p.id);
+    return h('div',{class:'rec','data-find':[p.name,p.phone,p.village].join(' ').toLowerCase()},
+      h('div',{class:'head'},h('b',{},p.name),h('span',{class:'m'},mine.length+' orders')),
+      h('div',{},tel(p.phone),' • '+(p.village||'—')),h('div',{class:'m'},'Joined '+when(p.created_at)),
+      mine.length>0&&h('details',{},h('summary',{},'Orders देखें'),mine.map(o=>h('div',{},`#${o.code} • ${names[o.category]} • ${ST[o.status]}`))),
+      h('div',{class:'actions'},h('button',{class:'light',onclick:async e=>{const b=e.currentTarget,password=prompt(p.name+' का नया password (कम से कम 6)');
+        if(password){await busy(b,()=>account(db,{action:'reset',user_id:p.id,password}));say('✅ Password बदल गया')}}},ic('key'),' Reset Password')));
+  });
+  body.append(h('div',{class:'tools'},searchBox('Customer खोजें',cards)),grid(cards,'अभी कोई customer नहीं है'));
 }
 async function workers(body){
   const rows=await q(db.from('workers').select('*').order('id'));
-  body.append(form(async v=>{await q(db.from('workers').insert(v));render()},h('h3',{},'Add Worker / Shop'),
-    h('div',{class:'two'},field('name','Name'),phoneField('phone','WhatsApp Number'),field('skill','काम (बिजली, मिठाई…)')),h('button',{},'Add')),
-    table(['Name','काम','Mobile',''],rows.map(w=>[w.name,w.skill||'',tel(w.phone),remove('workers',w.id)])));
+  body.append(h('details',{class:'add-box'},h('summary',{},'+ नया मिस्त्री / दुकान'),form(async v=>{await q(db.from('workers').insert(v));say('✅ जुड़ गया');render()},
+    field('name','Name'),phoneField('phone','WhatsApp Number'),field('skill','काम (बिजली, मिठाई…)'),h('button',{class:'big'},'Save'))),
+    grid(rows.map(w=>{
+      const name=h('input',{value:w.name}), phone=h('input',{type:'tel',value:w.phone,maxlength:10}), skill=h('input',{value:w.skill});
+      return editable(h('div',{class:'rec'},lab('नाम',name),h('div',{class:'cols two'},lab('WhatsApp',phone),lab('काम',skill))),
+        ()=>update('workers',w.id,{name:name.value.trim(),phone:phone.value.trim(),skill:skill.value}),remove('workers',w.id));
+    })));
 }
 async function matches(body){
   const rows=await q(db.from('challenges').select('*').order('id',{ascending:false}).limit(200));
-  body.append(table(['Match','Place & Date','Captains','Status','Winner',''],rows.map(c=>[c.team+(c.rival_team?' vs '+c.rival_team:''),`${c.village}, ${c.ground}, ${c.match_on}`,
-    h('div',{},h('div',{},c.captain+' ',tel(c.phone)),c.rival_phone&&h('div',{},c.rival_captain+' ',tel(c.rival_phone))),
-    select(CST,c.status,v=>change('challenges',c.id,{status:v})),
-    h('input',{value:c.winner,'aria-label':'Winner',onchange:e=>change('challenges',c.id,{winner:e.target.value||null})}),remove('challenges',c.id)])));
+  body.append(grid(rows.map(c=>{
+    const status=select(CST,c.status), winner=h('input',{value:c.winner});
+    return editable(h('div',{class:'rec'},h('b',{},c.team+(c.rival_team?' vs '+c.rival_team:'')),h('div',{class:'m'},`${c.village}, ${c.ground}, ${c.match_on}`),
+      h('div',{},c.captain+' ',tel(c.phone)),c.rival_phone&&h('div',{},c.rival_captain+' ',tel(c.rival_phone)),
+      h('div',{class:'cols two'},lab('Status',status),lab('Winner',winner))),
+      ()=>update('challenges',c.id,{status:status.value,winner:winner.value||null}),remove('challenges',c.id));
+  })));
 }
-render().catch(e=>{console.error(e);say('कुछ गड़बड़ हुई। Page refresh करें।')});
+start().catch(e=>{console.error(e);say('कुछ गड़बड़ हुई। Page refresh करें।')});
 </script>
 </body>
 </html>

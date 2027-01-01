@@ -1,0 +1,45 @@
+/* घर सेवा Admin */
+body.admin{background:#f3f5fa;font-size:13px}
+[hidden]{display:none!important}
+.a-side{position:fixed;inset:0 auto 0 0;width:210px;background:#0f172a;padding:16px 10px;display:flex;flex-direction:column;gap:4px}
+.a-brand{color:#fff;font-weight:700;font-size:16px;padding:0 8px 14px}.a-brand i{color:#f97316;margin-right:8px}
+.a-side button{background:none;color:#cbd5e1;text-align:left}.a-side button i{width:24px}.a-side button.on{background:#f97316;color:#fff}
+.a-top{position:sticky;top:0;z-index:4;background:#fff;border-bottom:1px solid var(--l);display:flex;justify-content:space-between;align-items:center;padding:10px 16px;margin-left:210px}
+.a-top h1{margin:0;font-size:17px}
+.a-main{margin-left:210px;padding:14px 16px 24px}
+.a-nav,.a-sheet{display:none}
+.a-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.a-stat{background:#fff;border:1px solid var(--l);border-radius:12px;padding:9px 11px}
+.a-stat span{display:block;color:var(--m);font-size:11px;white-space:nowrap}.a-stat b{font-size:17px}.a-stat i{color:#f97316;margin-right:5px}
+.a-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;align-items:start}
+.rec{background:#fff;border:1px solid var(--l);border-radius:14px;padding:12px;overflow-wrap:anywhere;min-width:0}
+.rec.dirty{border-color:#f97316;box-shadow:0 0 0 2px #fed7aa}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.cols.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lab{display:block;font-size:11px;color:var(--m);font-weight:600;margin-top:6px}
+.lab input,.lab select{margin:2px 0 0;padding:8px;font-size:13px}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.actions .save{flex:1}
+button:disabled{opacity:.4;cursor:default}
+button.busy{opacity:.8}button.busy::before{content:'';display:inline-block;width:11px;height:11px;margin-right:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-1px}
+.spin{width:34px;height:34px;margin:60px auto;border:3px solid #fed7aa;border-top-color:#ea580c;border-radius:50%;animation:spin .8s linear infinite}
+.tools{display:flex;gap:8px;margin-bottom:10px}.tools>*{margin:0}
+details.add-box{background:#fff;border:1px dashed #fdba74;border-radius:14px;padding:10px 12px;margin-bottom:10px}
+details.add-box summary{color:var(--g);margin:0}details.add-box form{border:0;box-shadow:none;padding:0;margin:8px 0 0}
+.thumb{width:40px;height:40px;border-radius:10px;background:#fff7ed;display:grid;place-items:center;font-size:20px;flex:none;object-fit:cover}
+button,.btn{transition:transform .1s,opacity .2s}button:active:not(:disabled),.btn:active{transform:scale(.95)}
+.rec,.a-stat{animation:up .25s ease both}
+.msg{bottom:20px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(max-width:799px){
+ .a-side{display:none}.a-top,.a-main{margin-left:0}.a-main{padding:10px 10px 86px}
+ .a-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:6;background:#fff;border-top:1px solid var(--l);padding:4px}
+ .a-nav button{flex:1;background:none;color:var(--m);font-size:10px;padding:6px 0}.a-nav i{display:block;font-size:17px;margin-bottom:3px}.a-nav button.on{color:#ea580c;background:#fff7ed}
+ .a-sheet.open{display:block;position:fixed;inset:0;z-index:5;background:rgba(15,23,42,.45)}
+ .a-sheet>div{position:absolute;left:0;right:0;bottom:62px;background:#fff;border-radius:18px 18px 0 0;padding:10px;animation:up .2s ease}
+ .a-sheet button{display:block;width:100%;text-align:left;background:none;color:var(--t);padding:12px}.a-sheet i{width:28px;color:#ea580c}
+ .a-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.a-stat{padding:8px}.a-stat b{font-size:15px}.a-stat span{font-size:10px}.a-stat i{display:none}
+ .a-grid{grid-template-columns:1fr}
+ .msg{bottom:76px}
+}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}}
