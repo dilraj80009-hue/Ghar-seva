@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>घर सेवा दुकान</title>
+<meta name="theme-color" content="#065f46">
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+<link href="style.css?v=13" rel="stylesheet">
+<link href="admin.css?v=13" rel="stylesheet">
+</head>
+<body class="admin shop">
+<div id="app"><div class="spin"></div></div>
+<div class="msg" id="msg" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="common.js?v=13"></script>
+<script>
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-shop'}});
+const TABS={now:['bell','नए ऑर्डर'],old:['clock-rotate-left','पुराने'],money:['indian-rupee-sign','हिसाब']};
+let tab='now', me=null, seen=null, known=null, timer=null, run=0;
+const closed=o=>o.status==='done'||o.status==='cancelled';
+
+function login(){
+  clearInterval(timer);me=seen=known=null;
+  app.replaceChildren(h('main',{class:'site narrow'},h('h2',{},'दुकान Login'),form(async v=>{
+    const{error}=await db.auth.signInWithPassword({email:v.phone+'@shop.gharseva.app',password:v.password});
+    if(error){say('Mobile number या password गलत है');return}
+    await start();
+  },phoneField('phone','दुकान का Mobile Number',{autocomplete:'username'}),field('password','Password',{type:'password',autocomplete:'current-password'}),h('button',{class:'big'},'Login')),
+    h('p',{class:'m'},'ID और password घर सेवा admin से मिलता है।')));
+}
+const logout=async()=>{if(!confirm('Logout करें? Logout के बाद नए ऑर्डर की घंटी नहीं बजेगी।'))return;await db.auth.signOut();login()};
+async function start(){
+  const{data:{session}}=await db.auth.getSession();
+  if(!session)return login();
+  me=(await q(db.rpc('shop_me')))[0];
+  if(!me){await db.auth.signOut();login();say('यह ID चालू नहीं है। Admin से बात करें।');return}
+  app.replaceChildren(
+    h('header',{class:'a-top'},h('h1',{},me.name),h('button',{class:'light',onclick:logout},ic('right-from-bracket'),' Logout')),
+    h('main',{class:'a-main',id:'main'}),
+    h('nav',{class:'a-nav'},Object.entries(TABS).map(([k,[i,n]])=>h('button',{'data-tab':k,onclick:()=>{tab=k;seen=null;load()}},ic(i),n))));
+  await load();
+  clearInterval(timer);timer=setInterval(()=>load(true),15000);
+}
+async function load(auto){
+  const main=document.getElementById('main');
+  if(!main)return;
+  const mine=++run;
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+  const{data:rows,error}=await db.rpc('shop_orders');
+  if(mine!==run)return;
+  if(error){if(!auto)say('Load नहीं हुआ। Network देखें।');return}
+  const fresh=rows.filter(o=>o.status==='new').map(o=>o.code);
+  if(known&&fresh.some(c=>!known.has(c))){ring();say('🔔 नया ऑर्डर आया है')}
+  known=new Set(fresh);
+  document.title=(fresh.length?'('+fresh.length+') ':'')+'घर सेवा दुकान';
+  const stamp=tab+JSON.stringify(rows);
+  // रकम लिखते समय page न बदले
+  if(auto&&(stamp===seen||document.activeElement?.tagName==='INPUT'||tab==='money'))return;
+  seen=stamp;
+  if(tab==='money')return money(main,mine);
+  const list=rows.filter(o=>closed(o)===(tab==='old'));
+  main.replaceChildren(...(list.length?list.map(card):[h('div',{class:'rec'},tab==='now'?'अभी कोई नया ऑर्डर नहीं है। यह page खुला रखें।':'अभी कुछ नहीं है।')]));
+}
+function button(text,icon,work,cls,off){
+  return h('button',{type:'button',class:cls||'',disabled:off,onclick:async e=>{const b=e.currentTarget;b.disabled=true;
+    try{await work()}catch(x){console.error(x)}finally{b.disabled=false;seen=null;load()}}},ic(icon),' '+text);
+}
+const step=(o,action,ask,extra)=>async()=>{if(ask&&!confirm(ask))return;await act(db,o.code,action,extra);say('✅ हो गया')};
+function actions(o){
+  const goods=o.category!=='service', out=[];
+  const reject=()=>button('नहीं ले सकते','xmark',step(o,'reject','यह ऑर्डर वापस कर दें?'),'del');
+  if(o.status==='new'&&o.total==null&&goods){
+    const amount=h('input',{type:'number',min:1,inputmode:'numeric',placeholder:'सिर्फ़ सामान की कुल रकम ₹'});
+    out.push(amount,button('Bill भेजें','paper-plane',async()=>{const n=+amount.value;
+      if(!(n>0))return say('रकम लिखें');
+      if(!confirm('सामान की रकम ₹'+n+' भेजें? भेजने के बाद बदल नहीं सकते।'))return;
+      await act(db,o.code,'quote',n);say('✅ Bill ग्राहक को भेज दिया')}),reject());
+  }else if(o.status==='new')out.push(button('ऑर्डर लें','check',step(o,'accept')),reject());
+  else if(o.status==='quoted')out.push(h('div',{class:'m'},'ग्राहक की मंज़ूरी का इंतज़ार है। अभी Pack न करें।'),reject());
+  else if(o.status==='confirmed'&&!goods)out.push(button('काम के लिए निकले','motorcycle',step(o,'ship')));
+  else if(o.status==='confirmed'){
+    const wait=o.pay_method==='qr'&&!o.paid;
+    if(wait)out.push(h('div',{class:'remark'},'⏳ भुगतान की जाँच बाकी है। अभी Pack न करें।'));
+    out.push(button('Pack हो गया','box',step(o,'pack'),'',wait));
+  }else if(o.status==='packed')out.push(button('Delivery पर निकले','truck',step(o,'ship')));
+  else if(o.status==='out')out.push(button(goods?'Delivery हो गई':'काम पूरा हुआ','circle-check',step(o,'deliver',o.pay_method==='cod'&&o.total!=null?'क्या ₹'+o.total+' नकद मिल गए?':'पक्का?')));
+  if(goods&&(o.status==='packed'||o.status==='out'))out.push(button('ग्राहक ने नहीं लिया','ban',step(o,'refused','पक्का? ऑर्डर रद्द होगा और इस ग्राहक का Cash on Delivery बंद हो जाएगा।'),'del'));
+  return out;
+}
+const housePhoto=o=>h('button',{type:'button',class:'light',onclick:async()=>{
+  const files=await q(db.storage.from('homes').list(o.user_id,{sortBy:{column:'created_at',order:'desc'},limit:1}));
+  if(!files.length)return say('घर की फ़ोटो नहीं है');
+  const url=(await q(db.storage.from('homes').createSignedUrl(o.user_id+'/'+files[0].name,600))).signedUrl;
+  const v=h('div',{class:'viewer',onclick:()=>v.remove()},h('img',{src:url,alt:'घर की फ़ोटो'}),h('b',{},'✕ बंद करें'));document.body.append(v)}},ic('house'),' घर की फ़ोटो');
+function card(o){
+  const money=o.category==='service'?null:o.total==null?h('div',{class:'m'},'Bill अभी बनना है'):
+    o.status==='quoted'?h('div',{class:'line sum'},h('span',{},'भेजा हुआ bill'),h('b',{},'₹'+o.total)):
+    o.paid&&o.pay_method==='qr'?h('div',{class:'paid'},'✅ Online भुगतान हो गया, पैसा न लें (₹'+o.total+')'):
+    o.pay_method==='cod'?h('div',{class:'line sum'},h('span',{},'ग्राहक से नकद लें'),h('b',{},'₹'+o.total)):h('div',{class:'line sum'},h('span',{},'QR भुगतान'),h('b',{},'₹'+o.total));
+  return h('div',{class:'rec order st-'+o.status},h('div',{class:'head'},h('b',{},o.customer_name),badge(ST,o.status)),
+    h('div',{class:'contact'},h('div',{class:'info'},ic('phone'),h('a',{href:'tel:+91'+o.phone},o.phone)),h('div',{class:'info'},ic('hashtag'),o.code),h('div',{class:'info'},ic('clock'),when(o.created_at))),
+    h('div',{class:'where'},h('div',{},ic('location-dot'),' '+[o.area,o.village,o.address].filter(Boolean).join(', ')),!closed(o)&&housePhoto(o)),
+    h('div',{class:'box'},h('div',{class:'box-title'},CATS[o.category][1]),
+      o.lines.map(l=>h('div',{class:'line'},h('span',{},l.name),h('b',{},'× '+l.qty))),o.note&&h('div',{class:'remark'},o.note),money),
+    !closed(o)&&h('div',{class:'todo'},actions(o)));
+}
+async function money(main,mine){
+  const rows=await q(db.rpc('shop_ledger'));
+  if(mine!==run)return;
+  const r=rows[0]||{orders:0,sales:0,commission:0,balance:0}, b=Number(r.balance);
+  const line=(n,v)=>h('div',{class:'line'},h('span',{},n),h('b',{},v));
+  main.replaceChildren(h('div',{class:'rec'},line('पूरे हुए ऑर्डर',r.orders),line('सामान की बिक्री','₹'+r.sales),line('घर सेवा कमीशन','₹'+r.commission),
+    h('div',{class:'line sum'},h('span',{},b>0?'Admin से आपको लेने हैं':b<0?'आपको Admin को देने हैं':'हिसाब बराबर है'),h('b',{},'₹'+Math.abs(b)))),
+    h('p',{class:'m'},'Online (QR) का पैसा Admin के पास आता है, नकद का पैसा आपके पास। Delivery charge दुकान का है।'));
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me)load(true)});
+window.appBack=()=>{
+  const v=document.querySelector('.viewer');if(v){v.remove();return true}
+  if(me&&tab!=='now'){tab='now';seen=null;load();return true}
+  return false;
+};
+start().catch(e=>{console.error(e);say('कुछ गड़बड़ हुई। दोबारा खोलें।')});
+</script>
+</body>
+</html>

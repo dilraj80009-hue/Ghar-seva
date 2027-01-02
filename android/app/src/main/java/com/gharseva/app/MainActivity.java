@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setSupportZoom(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.setWebChromeClient(new WebChromeClient() {
             @Override

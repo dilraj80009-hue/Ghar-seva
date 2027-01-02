@@ -74,3 +74,17 @@ details.manage{border-top:1px solid var(--l);padding:4px 12px}.manage summary{co
 .chips button{white-space:nowrap;background:#fff;color:var(--t);border:1px solid var(--l);border-radius:20px;padding:4px 12px;font-size:12px}
 .chips button.on{background:#0f172a;color:#fff;border-color:#0f172a}
 .add-box{margin-top:12px}
+
+/* दुकान page */
+body.shop .a-top,body.shop .a-main{margin:0 auto;max-width:640px}
+body.shop .a-main{padding:10px 10px 90px}
+body.shop .a-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:6;background:#fff;border-top:1px solid var(--l);padding:4px;justify-content:center}
+body.shop .a-nav button{flex:1;max-width:200px;background:none;color:var(--m);font-size:11px;padding:6px 0}
+body.shop .a-nav i{display:block;font-size:18px;margin-bottom:3px}body.shop .a-nav button.on{color:#ea580c;background:#fff7ed}
+body.shop .rec{margin-bottom:10px}body.shop .rec.order>.head{padding:12px 12px 8px}
+.todo{display:flex;flex-direction:column;gap:8px;padding:0 12px 12px}.todo button{width:100%;padding:12px;font-size:14px}.todo input{margin:0;font-size:16px}
+.where{padding:6px 12px 0}
+.paid{color:#0a6b43;font-weight:700;padding:6px 0}
+.rec.order.st-quoted{border-left-color:#8b5cf6}.order.st-confirmed,.order.st-packed,.order.st-out{border-left-color:#3b82f6}
+.warn{border-color:#fca5a5;background:#fef2f2}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.btns button{flex:1}

@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0a5c43">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=12" rel="stylesheet">
+<link href="style.css?v=13" rel="stylesheet">
 </head>
 <body class="public">
 <header class="top"><div class="inner">
@@ -20,7 +20,7 @@
 <nav class="bottom" id="nav"><a href="#/"><i class="fa-solid fa-house"></i>होम</a><a href="#/service"><i class="fa-solid fa-bolt"></i>मिस्त्री</a><a href="#/c/ration"><i class="fa-solid fa-basket-shopping"></i>किराना</a><a href="#/orders"><i class="fa-solid fa-clipboard-list"></i>ऑर्डर</a><a href="#/account"><i class="fa-solid fa-circle-user"></i>प्रोफ़ाइल</a></nav>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="common.js?v=12"></script>
+<script src="common.js?v=13"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let me=null, after='#/', items=[], cart={};
@@ -101,7 +101,7 @@ function search(text){
 function needLogin(back){return h('div',{class:'card'},h('p',{},'ऑर्डर करने के लिए पहले Login करें।'),h('button',{onclick:()=>{after=back;go('#/login')}},'Login / Sign Up'))}
 const village=()=>field('village','गाँव / मोहल्ला',{value:me.village});
 let draft=null;
-function checkout(groups){draft={groups};go('#/checkout')}
+function checkout(cat,lines,note){draft={cat,lines,note};go('#/checkout')}
 function payBox(settings,amount){
   return h('div',{class:'qr'},settings.qr_url?h('img',{src:settings.qr_url,alt:'Payment QR'}):!settings.upi_id&&h('p',{},'QR अभी नहीं जोड़ा गया है।'),
     settings.payee&&h('b',{},settings.payee),settings.upi_id&&h('div',{class:'m'},'UPI: '+settings.upi_id),amount!=null&&h('div',{class:'amount'},'₹'+amount),
@@ -136,31 +136,41 @@ function donePage(){
 async function checkoutPage(){
   if(!draft)return redirect('#/cart');
   if(!me){after='#/checkout';return authPage(false)}
-  const settings=await getSettings();
-  const goods=draft.groups.flatMap(g=>g.lines.map(l=>({...items.find(i=>i.id===l.id),qty:l.qty}))), note=draft.groups.map(g=>g.note).filter(Boolean).join('\n');
-  const total=!note&&goods.every(g=>g.price!=null)?goods.reduce((s,g)=>s+g.price*g.qty,0):null;
+  const[settings,areas]=await Promise.all([getSettings(),q(db.from('areas').select('*').eq('active',true).order('name'))]);
+  const goods=draft.lines.map(l=>({...items.find(i=>i.id===l.id),qty:l.qty})), note=draft.note;
+  const amount=!note&&goods.length&&goods.every(g=>g.price!=null)?goods.reduce((s,g)=>s+g.price*g.qty,0):null;
   const cod=me.cod_allowed!==false;
-  let method=cod?'cod':'qr';
+  let method='cod', delivery=Number(settings.delivery_charge), total=null;
+  const sums=h('div',{}), choose=h('div',{});
+  const area=areas.length?h('select',{name:'area',required:true,'aria-label':'इलाका चुनें'},h('option',{value:''},'— अपना इलाका चुनें —'),areas.map(a=>h('option',{value:a.id},a.name+' (Delivery ₹'+a.charge+')'))):null;
   const option=(key,icon,title,text,off)=>h('label',{class:'pay'+(off?' off':'')},h('input',{type:'radio',name:'pay',value:key,checked:method===key,disabled:off,onchange:()=>{method=key}}),
     h('span',{class:'emo'},ic(icon)),h('div',{},h('b',{},title),h('div',{class:'m'},text)));
-  app.replaceChildren(stepBar(1),h('h2',{},'Payment'),
-    h('div',{class:'card'},goods.map(g=>h('div',{class:'row between'},h('span',{},g.name+' × '+g.qty),g.price!=null&&h('b',{},'₹'+g.price*g.qty))),
-      note&&h('div',{class:'note'},note),h('div',{class:'row between total'},h('b',{},'कुल'),h('b',{},total!=null?'₹'+total:'फ़ोन पर तय होगा'))),
-    form(async v=>{
-      if(method==='qr'&&!qrReady(settings)){say('QR भुगतान अभी चालू नहीं है');return}
-      const codes=[];
-      while(draft.groups.length){
-        const g=draft.groups[0];
-        codes.push(await q(db.rpc('place_order',{p_category:g.cat,p_village:v.village,p_lines:g.lines,p_note:g.note,p_pay:method})));
-        draft.groups.shift();g.lines.forEach(l=>setQty(l.id,0));
-      }
-      draft=null;await loadMe();
-      if(method==='qr'&&total!=null)payNow(codes,total);
-      else done(codes,method==='qr'?'दाम तय होते ही "ऑर्डर" में Pay बटन आएगा।':'सामान मिलने पर नकद दें।');
-    },village(),h('a',{href:'#/address'},ic('location-dot'),me.address?' '+me.address+' (बदलें)':' पूरा पता और घर की फ़ोटो जोड़ें'),
+  const row=(n,v,c)=>h('div',{class:'row between '+(c||'')},h('span',{},n),h('b',{},v));
+  const draw=()=>{
+    const picked=area&&areas.find(a=>a.id===+area.value);
+    delivery=Number(picked?picked.charge:settings.delivery_charge);
+    total=amount==null?null:amount+delivery;
+    sums.replaceChildren(row('सामान',amount!=null?'₹'+amount:'Bill बनेगा'),row('Delivery','₹'+delivery),row('कुल',total!=null?'₹'+total:'दुकान bill भेजेगी','total'));
+    const over=total!=null&&total>Number(settings.cod_limit), codOk=cod&&!over;
+    if(!codOk&&method==='cod')method='qr';
+    choose.replaceChildren(...(total==null?[h('p',{class:'m'},'दुकान का bill "ऑर्डर" में आएगा। मंज़ूर करने के बाद ही सामान pack होगा। भुगतान का तरीका तब चुनें।')]:[
       h('h3',{},'भुगतान कैसे करेंगे?'),
-      option('cod','money-bill-wave','Cash on Delivery',cod?'सामान मिलने पर नकद':'आपके लिए अभी बंद है',!cod),
-      option('qr','qrcode','QR से भुगतान','अगले पेज पर QR आएगा'),h('button',{class:'big'},'ऑर्डर पक्का करें')));
+      option('cod','money-bill-wave','Cash on Delivery',codOk?'सामान मिलने पर नकद':over?'₹'+settings.cod_limit+' से ऊपर सिर्फ़ QR':'आपके लिए अभी बंद है',!codOk),
+      option('qr','qrcode','QR से भुगतान','अगले पेज पर QR आएगा')]));
+  };
+  if(area)area.onchange=draw;
+  draw();
+  app.replaceChildren(stepBar(1),h('h2',{},'ऑर्डर देखें'),
+    h('div',{class:'card'},goods.map(g=>row(g.name+' × '+g.qty,g.price!=null?'₹'+g.price*g.qty:'—')),note&&h('div',{class:'note'},note),sums),
+    form(async v=>{
+      if(amount!=null&&draft.cat==='ration'&&amount<Number(settings.min_ration))return say('किराना का कम से कम ऑर्डर ₹'+settings.min_ration+' का है');
+      if(total!=null&&method==='qr'&&!qrReady(settings))return say('QR भुगतान अभी चालू नहीं है');
+      const code=await q(db.rpc('place_order',{p_category:draft.cat,p_village:v.village,p_lines:draft.lines,p_note:draft.note,p_pay:total==null?'cod':method,p_area:v.area?+v.area:null}));
+      draft.lines.forEach(l=>setQty(l.id,0));draft=null;await loadMe();
+      if(total!=null&&method==='qr')payNow([code],total);
+      else done([code],total==null?'दुकान bill भेजेगी। "ऑर्डर" में देखकर मंज़ूर करें।':'ऑर्डर दुकान को भेज दिया। सामान मिलने पर ₹'+total+' दें।');
+    },area,village(),h('a',{href:'#/address'},ic('location-dot'),me.address?' '+me.address+' (बदलें)':' पूरा पता और घर की फ़ोटो जोड़ें'),
+      choose,h('button',{class:'big'},'ऑर्डर पक्का करें')));
 }
 
 // पता और घर की फ़ोटो
@@ -190,8 +200,8 @@ async function addressPage(){
 async function grocery(){
   const last=me?(await q(db.rpc('my_orders'))).find(o=>o.category==='ration'&&o.note):null;
   const list=h('textarea',{name:'note',rows:7,maxlength:3000,required:true,'aria-label':'सामान की लिस्ट',placeholder:'चावल 25 किलो\nआटा 10 किलो\nसाबुन 4'});
-  app.replaceChildren(h('h2',{},'अपनी किराना लिस्ट भेजें'),h('p',{class:'m'},'हर सामान नई लाइन में लिखें। कम से कम ₹1000 का ऑर्डर। कुल दाम हम फ़ोन पर बताएँगे।'),
-    me?form(async v=>checkout([{cat:'ration',lines:[],note:v.note}]),
+  app.replaceChildren(h('h2',{},'अपनी किराना लिस्ट भेजें'),h('p',{class:'m'},'हर सामान नई लाइन में लिखें। दुकान bill बनाकर भेजेगी, आप मंज़ूर करेंगे तब सामान आएगा।'),
+    me?form(async v=>checkout('ration',[],v.note),
       list,last&&h('button',{type:'button',class:'light',onclick:()=>{list.value=last.note}},'पिछली लिस्ट भरें'),h('button',{class:'big'},'Order Now'))
     :needLogin('#/c/ration'),
     h('h2',{},'या सामान चुनें'),grid(items.filter(i=>i.category==='ration')));
@@ -208,10 +218,10 @@ function cartPage(){
   const list=inCart();
   if(!list.length){app.replaceChildren(h('h2',{},'आपका Cart'),h('div',{class:'card'},'Cart खाली है। ',h('a',{href:'#/'},'सामान देखें')));return}
   const total=h('b',{});
-  const draw=()=>{if(!inCart().length)return route();total.textContent=inCart().some(i=>i.price==null)?'कुल दाम: फ़ोन पर confirm होगा':'कुल: ₹'+sum(inCart())};
+  const draw=()=>{if(!inCart().length)return route();total.textContent=inCart().some(i=>i.price==null)?'कुल दाम: दुकान bill भेजेगी':'सामान: ₹'+sum(inCart())+' (+ delivery)'};
   const rows=list.map(i=>h('div',{class:'card row'},h('span',{class:'emo'},i.emoji||'🛒'),h('div',{class:'grow'},h('b',{},i.name),price(i)),stepper(i,draw)));
   app.replaceChildren(h('h2',{},'आपका Cart'),...rows,h('div',{class:'card'},total),
-    me?h('button',{class:'big',onclick:()=>checkout([...new Set(inCart().map(i=>i.category))].map(cat=>({cat,note:'',lines:inCart().filter(i=>i.category===cat).map(i=>({id:i.id,qty:cart[i.id]}))})))},'Order Now'):needLogin('#/cart'));
+    me?h('button',{class:'big',onclick:()=>{const list=inCart();checkout(list.some(i=>i.category==='ration')?'ration':list[0].category,list.map(i=>({id:i.id,qty:cart[i.id]})),'')}},'Order Now'):needLogin('#/cart'));
   draw();
 }
 function authPage(signup){
@@ -233,25 +243,35 @@ function authPage(signup){
 let seen='';
 function payState(o){
   if(o.paid)return h('div',{class:'paid'},ic('circle-check'),' Payment Successful');
-  if(o.status==='cancelled'||o.category==='service')return null;
+  if(o.status==='cancelled'||o.status==='quoted'||o.category==='service')return null;
   if(o.has_shot)return h('div',{class:'m'},ic('clock'),' Payment की जाँच हो रही है');
+  if(o.total==null)return h('div',{class:'m'},'दुकान का bill आने वाला है');
   if(o.pay_method!=='qr')return h('div',{class:'m'},'Cash on Delivery');
-  if(o.total==null)return h('div',{class:'m'},'दाम तय होने पर यहाँ Pay बटन आएगा');
   return h('button',{onclick:()=>payNow([o.code],o.total)},ic('qrcode'),' ₹'+o.total+' Pay करें');
 }
+const doAct=(o,action,pay,then)=>async e=>{const b=e.currentTarget;b.disabled=true;
+  try{await act(db,o.code,action,null,pay);then?then():route()}catch(x){console.error(x);b.disabled=false}};
+function billBox(o){
+  if(o.status!=='quoted')return null;
+  return h('div',{class:'bill'},h('b',{},'दुकान का bill आया है: ₹'+o.total),h('div',{class:'m'},`सामान ₹${o.goods} + Delivery ₹${o.delivery}`),
+    h('div',{class:'btns'},me.cod_allowed!==false&&h('button',{onclick:doAct(o,'accept_bill','cod')},'मंज़ूर (Cash)'),
+      h('button',{class:'alt',onclick:doAct(o,'accept_bill','qr',()=>payNow([o.code],o.total))},'मंज़ूर (QR से Pay)')));
+}
+const cancelButton=o=>['new','quoted'].includes(o.status)&&!o.paid&&!o.has_shot&&h('button',{class:'del',onclick:e=>{if(confirm('ऑर्डर रद्द करें?'))doAct(o,'cancel')(e)}},'ऑर्डर रद्द करें');
 function track(o){
-  if(o.status==='cancelled')return h('div',{class:'cancelled'},ic('circle-xmark'),' ऑर्डर रद्द हो गया');
+  if(o.status==='cancelled')return h('div',{class:'cancelled'},ic('circle-xmark'),' ऑर्डर रद्द हो गया'+(o.cancel_reason?' ('+o.cancel_reason+')':''));
   const steps=o.category==='service'?[['new','Booking हुई'],['confirmed','Confirm हुई'],['out','मिस्त्री रास्ते में'],['done','काम पूरा']]
     :[['new','ऑर्डर हुआ'],['confirmed','Confirm हुआ'],['packed','Pack हुआ'],['out','रास्ते में है'],['done','Delivered']];
-  const order=['new','confirmed','packed','out','done'], at=order.indexOf(o.status);
+  const order=['new','confirmed','packed','out','done'], at=order.indexOf(o.status==='quoted'?'new':o.status);
   return h('div',{class:'track'},steps.map(([k,t])=>h('div',{class:order.indexOf(k)<=at?'on':''},h('i',{}),t)));
 }
 const orderCards=rows=>rows.length?rows.map(o=>h('div',{class:'card'},
       h('div',{class:'row between'},h('b',{},CATS[o.category][1]),badge(ST,o.status)),
       h('div',{class:'m'},`#${o.code} • ${when(o.created_at)} • ${o.village}`),
       o.lines.map(l=>h('div',{},`${l.name} × ${l.qty}`)),o.note&&h('div',{class:'note'},o.note),
-      h('b',{},o.total!=null?'कुल: ₹'+o.total:'कुल दाम: फ़ोन पर confirm होगा'),payState(o),track(o),
-      o.shop_phone&&h('a',{class:'btn light shop',href:'tel:+91'+o.shop_phone},ic('phone'),' '+o.shop_name+': '+o.shop_phone)))
+      o.category!=='service'&&h('b',{},o.total!=null?'कुल: ₹'+o.total+(Number(o.delivery)?' (Delivery ₹'+o.delivery+' सहित)':''):'कुल दाम: bill आने वाला है'),
+      billBox(o),payState(o),track(o),
+      o.shop_phone&&h('a',{class:'btn light shop',href:'tel:+91'+o.shop_phone},ic('phone'),' '+o.shop_name+': '+o.shop_phone),cancelButton(o)))
     :[h('div',{class:'card'},'अभी कोई ऑर्डर नहीं है।')];
 async function myOrders(){
   if(!me){after='#/orders';return authPage(false)}
@@ -320,11 +340,11 @@ async function forgotPage(){
     h('button',{onclick:()=>route()},ic('rotate'),' Status देखें')],' ',restart));
 }
 function howPage(){
-  const steps=[['user-plus','Account बनाएँ','नाम, मोबाइल नंबर और password से।'],['basket-shopping','सामान या सेवा चुनें','किराना की लिस्ट लिखें, cart में जोड़ें या मिस्त्री बुक करें।'],['location-dot','गाँव लिखकर भेजें','अपना गाँव या मोहल्ला सही-सही लिखें।'],['phone','Confirm','हम फ़ोन करके सामान और दाम पक्का करते हैं।'],['truck','Delivery या काम','सामान पहुँचता है या मिस्त्री आता है।'],['indian-rupee-sign','Cash दें','काम या सामान मिलने पर भुगतान करें।']];
+  const steps=[['user-plus','Account बनाएँ','नाम, मोबाइल नंबर और password से।'],['basket-shopping','सामान या सेवा चुनें','किराना की लिस्ट लिखें, cart में जोड़ें या मिस्त्री बुक करें।'],['location-dot','गाँव लिखकर भेजें','अपना गाँव या मोहल्ला सही-सही लिखें।'],['receipt','Bill','तय दाम वाले सामान का total तुरंत दिखता है। लिस्ट का bill दुकान भेजती है, आप मंज़ूर करते हैं।'],['truck','Delivery या काम','सामान पहुँचता है या मिस्त्री आता है।'],['indian-rupee-sign','भुगतान','सामान मिलने पर नकद, या QR से।']];
   app.replaceChildren(back('कैसे काम करता है'),h('div',{class:'timeline'},steps.map(([i,t,d])=>h('div',{class:'card'},h('span',{class:'emo'},ic(i)),h('div',{},h('b',{},t),h('div',{class:'m'},d))))));
 }
 function helpPage(){
-  const faq=[['ऑर्डर कैसे करें?','Login करें, सामान चुनें या लिस्ट लिखें, गाँव लिखकर भेज दें।'],['किराना का कम से कम ऑर्डर कितना है?','₹1000 का।'],['लिस्ट का दाम कब पता चलेगा?','हम फ़ोन पर बताते हैं। तय होने पर "मेरे ऑर्डर" में भी दिखेगा।'],['भुगतान कैसे करें?','Cash on Delivery या QR (UPI) से।'],['ऑर्डर बदलना या रद्द करना हो?','जल्दी से हमें फ़ोन या WhatsApp करें।'],['Password भूल गए?','Login पेज पर "Password भूल गए?" दबाएँ। Admin की मंज़ूरी के बाद आप खुद नया password बना सकते हैं।'],['क्रिकेट चैलेंज में पैसे लगा सकते हैं?','नहीं। यह सिर्फ़ खेल के लिए है।']];
+  const faq=[['ऑर्डर कैसे करें?','Login करें, सामान चुनें या लिस्ट लिखें, गाँव लिखकर भेज दें।'],['किराना का कम से कम ऑर्डर कितना है?','आम तौर पर ₹1000 का।'],['लिस्ट का दाम कब पता चलेगा?','दुकान bill बनाकर "मेरे ऑर्डर" में भेजती है। आप मंज़ूर करेंगे तब सामान pack होगा।'],['भुगतान कैसे करें?','Cash on Delivery या QR (UPI) से।'],['ऑर्डर बदलना या रद्द करना हो?','दुकान के लेने से पहले "मेरे ऑर्डर" में रद्द कर सकते हैं। बाद में हमें फ़ोन करें।'],['Password भूल गए?','Login पेज पर "Password भूल गए?" दबाएँ। Admin की मंज़ूरी के बाद आप खुद नया password बना सकते हैं।'],['क्रिकेट चैलेंज में पैसे लगा सकते हैं?','नहीं। यह सिर्फ़ खेल के लिए है।']];
   app.replaceChildren(back('मदद / सवाल-जवाब'),...faq.map(([a,b])=>h('details',{class:'card faq'},h('summary',{},a),h('p',{},b))),h('a',{class:'btn',href:'#/contact'},ic('headset'),' और मदद चाहिए'));
 }
 async function contactPage(){
@@ -346,7 +366,7 @@ function privacyPage(){
     part('किसे दिखता है','घर सेवा के admin को। ऑर्डर पूरा करने के लिए ज़रूरी जानकारी दुकान या मिस्त्री को भेजी जाती है।'),
     part('क्रिकेट चैलेंज','चैलेंज accept करने वाले को captain का नाम और नंबर दिखता है।'),
     part('Account हटाना','अपना account या जानकारी हटवाने के लिए हमसे संपर्क करें।'),
-    part('दाम और भुगतान','लिस्ट वाले ऑर्डर का दाम फ़ोन पर तय होता है। भुगतान Cash या QR से।'));
+    part('दाम और भुगतान','एक बार bill बनने पर रकम बदली नहीं जाती। pack हुआ सामान लेने से मना करने पर Cash on Delivery बंद हो सकता है।'));
 }
 async function cricket(){
   const rows=await q(db.rpc('list_challenges'));

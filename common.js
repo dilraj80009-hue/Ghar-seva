@@ -30,7 +30,17 @@ async function account(db,body){
   return data;
 }
 const CATS={ration:['basket-shopping','किराना सामान','Grocery ₹1000+'],service:['screwdriver-wrench','मिस्त्री बुलाएँ','Home Services'],sweet:['cookie-bite','मिठाई','Sweets'],wedding:['ring','शादी का ऑर्डर','Wedding']};
-const ST={new:'Order Placed',confirmed:'Confirmed',packed:'Packed',out:'Out for Delivery',done:'Delivered',cancelled:'Cancelled'};
+const ST={new:'Order Placed',quoted:'Bill आया',confirmed:'Confirmed',packed:'Packed',out:'Out for Delivery',done:'Delivered',cancelled:'Cancelled'};
 const CST={pending:'Pending',open:'Open',accepted:'Fixed',done:'Played',cancelled:'Cancelled'};
 const badge=(map,s)=>h('span',{class:'badge s-'+s},map[s]);
 const when=d=>new Date(d).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+const act=(db,code,action,amount=null,pay=null)=>q(db.rpc('order_action',{p_code:code,p_action:action,p_amount:amount,p_pay:pay}));
+// नए ऑर्डर की घंटी
+let bell;
+function wakeBell(){try{bell??=new AudioContext();bell.resume()}catch{}}
+addEventListener('click',wakeBell,true);
+function ring(){
+  try{navigator.vibrate?.([300,150,300])}catch{}
+  try{wakeBell();for(let n=0;n<3;n++){const o=bell.createOscillator(),g=bell.createGain(),t=bell.currentTime+n*.35;
+    o.frequency.value=n%2?660:880;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(g).connect(bell.destination);o.start(t);o.stop(t+.32)}}catch{}
+}

@@ -8,18 +8,18 @@
 <meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=12" rel="stylesheet">
-<link href="admin.css?v=12" rel="stylesheet">
+<link href="style.css?v=13" rel="stylesheet">
+<link href="admin.css?v=13" rel="stylesheet">
 </head>
 <body class="admin">
 <div id="app"><div class="spin"></div></div>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="common.js?v=12"></script>
+<script src="common.js?v=13"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-admin'}});
-const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket'],resets:['key','Password Requests'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Payment & Contact']};
-const MAIN=['dash','orders','items','users'];
+const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],ledger:['scale-balanced','हिसाब'],workers:['store','दुकान / मिस्त्री'],areas:['map-location-dot','इलाका / Delivery'],matches:['trophy','Cricket'],resets:['key','Password Requests'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Settings']};
+const MAIN=['dash','orders','ledger','items'];
 let tab='dash', run=0;
 const names=Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v[1]]));
 const store={get:(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
@@ -86,25 +86,49 @@ async function start(){
     h('main',{class:'a-main',id:'main'}),sheet,
     h('nav',{class:'a-nav'},MAIN.map(tabButton),h('button',{'data-tab':'more',onclick:()=>sheet.classList.toggle('open')},ic('ellipsis'),' More')));
   await render();
+  watch();
+}
+// नया ऑर्डर या भुगतान आए तो घंटी
+let known=null,watcher;
+async function watch(){
+  clearInterval(watcher);known=null;
+  const check=async()=>{
+    const{data,error}=await db.from('orders').select('code,status,pay_shot,paid,worker_id').order('id',{ascending:false}).limit(200);
+    if(error||!document.getElementById('main'))return;
+    const now=new Set(data.flatMap(o=>['o:'+o.code,o.pay_shot&&!o.paid&&'p:'+o.code+o.pay_shot].filter(Boolean)));
+    const stamp=JSON.stringify(data);
+    if(known&&[...now].some(k=>!known.has(k))){ring();say('🔔 नया ऑर्डर या भुगतान आया है')}
+    const changed=watch.stamp&&watch.stamp!==stamp;known=now;watch.stamp=stamp;
+    const idle=!unsaved()&&!document.querySelector('.ord[open],.viewer')&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName);
+    if(changed&&idle&&(tab==='dash'||tab==='orders'))render();
+  };
+  await check();watcher=setInterval(check,20000);
 }
 async function render(){
   const mine=++run, main=document.getElementById('main'), body=h('div',{});
   document.getElementById('title').textContent=TABS[tab][1];
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab||(b.dataset.tab==='more'&&!MAIN.includes(tab))));
   main.replaceChildren(h('div',{class:'spin','aria-label':'Loading'}));
-  try{await({dash,orders,items,users,workers,matches,resets,banners,settings})[tab](body)}
+  try{await({dash,orders,items,users,ledger,workers,areas,matches,resets,banners,settings})[tab](body)}
   catch(e){console.error(e);body.replaceChildren(h('div',{class:'rec'},'Load नहीं हुआ। Refresh दबाएँ।'))}
   if(mine===run)main.replaceChildren(body);
 }
 
 async function dash(body){
   const[os,ps]=await Promise.all([allOrders(),q(db.from('profiles').select('id').limit(1000))]);
-  const done=os.filter(o=>o.status==='done');
+  const done=os.filter(o=>o.status==='done'), total=(k)=>done.reduce((s,o)=>s+Number(o[k]||0),0);
   const stat=(i,n,v)=>h('div',{class:'a-stat'},h('span',{},ic(i),n),h('b',{},String(v)));
-  body.append(h('div',{class:'a-stats'},stat('bell','New',os.filter(o=>o.status==='new').length),stat('truck','Progress',os.filter(o=>['confirmed','packed','out'].includes(o.status)).length),stat('check','Completed',done.length),
-    stat('box','Orders',os.length),stat('users','Customers',ps.length),stat('indian-rupee-sign','Sales','₹'+done.reduce((s,o)=>s+Number(o.total||0),0)),stat('coins','Commission','₹'+done.reduce((s,o)=>s+Number(o.commission),0))),
-    h('h2',{},'Recent Orders'),grid(os.slice(0,8).map(o=>h('div',{class:'rec',onclick:()=>go('orders')},
-      h('div',{class:'head'},h('b',{},o.customer_name),badge(ST,o.status)),h('div',{class:'m'},`${names[o.category]} • ${when(o.created_at)} • #${o.code}`)))));
+  const open=o=>!['done','cancelled'].includes(o.status);
+  const todo=[[os.filter(o=>o.pay_shot&&!o.paid&&o.status!=='cancelled'),'भुगतान जाँचें'],
+    [os.filter(o=>open(o)&&!o.worker_id),'किसी दुकान को नहीं मिला'],
+    [os.filter(o=>o.paid&&o.status==='cancelled'),'रद्द ऑर्डर का पैसा लौटाना है']];
+  const row=(o,why)=>h('div',{class:'rec'+(why?' warn':''),onclick:()=>go('orders')},
+    h('div',{class:'head'},h('b',{},o.customer_name),badge(ST,o.status)),h('div',{class:'m'},`${why?why+' • ':''}${names[o.category]} • ${when(o.created_at)} • #${o.code}`));
+  const urgent=todo.flatMap(([list,why])=>list.map(o=>row(o,why)));
+  body.append(h('div',{class:'a-stats'},stat('bell','New',os.filter(o=>o.status==='new').length),stat('truck','Progress',os.filter(o=>['quoted','confirmed','packed','out'].includes(o.status)).length),stat('check','Completed',done.length),
+    stat('box','Orders',os.length),stat('users','Customers',ps.length),stat('indian-rupee-sign','Sales','₹'+total('goods')),stat('coins','Commission','₹'+total('commission')),stat('motorcycle','Delivery','₹'+total('delivery'))),
+    ...(urgent.length?[h('h2',{},'आपको करना है'),grid(urgent)]:[]),
+    h('h2',{},'Recent Orders'),grid(os.slice(0,8).map(o=>row(o))));
 }
 
 function showImage(url){const o=h('div',{class:'viewer',onclick:()=>o.remove()},h('img',{src:url,alt:'घर की फ़ोटो'}),h('b',{},'✕ बंद करें'));document.body.append(o)}
@@ -112,53 +136,72 @@ const photoButton=(user,known)=>h('button',{type:'button',class:'light',onclick:
   const path=known??(await q(db.from('profiles').select('house_photo').eq('id',user).maybeSingle()))?.house_photo;
   if(!path)return say('इस ग्राहक ने घर की फ़ोटो नहीं डाली है');
   showImage((await q(db.storage.from('homes').createSignedUrl(path,600))).signedUrl)})}},ic('house'),' घर की फ़ोटो');
-const margin=()=>Number(store.get('gs-margin',5));
 function orderCard(o,ws){
-  const status=select(ST,o.status), worker=select({'':'— चुनें —',...Object.fromEntries(ws.map(w=>[w.id,`${w.name} (${w.skill||''})`]))},o.worker_id);
-  const cost=num(o.shop_cost), total=num(o.total), profit=h('b',{},'₹'+o.commission);
-  const earned=()=>val(cost)!=null&&val(total)!=null?val(total)-val(cost):Number(o.commission);
-  const show=()=>{profit.textContent='₹'+earned();profit.className=earned()<0?'loss':''};
-  cost.oninput=()=>{if(val(cost)!=null)total.value=Math.round(val(cost)*(1+margin()/100));show()};
-  total.oninput=show;
+  const service=o.category==='service', open=!['done','cancelled'].includes(o.status);
   const w=ws.find(x=>x.id===o.worker_id);
   const msg=`Order ${o.code}\n${names[o.category]}\n${o.lines.map(l=>l.name+' x '+l.qty).join('\n')}\n${o.note||''}\n${o.customer_name}, ${o.village}\n${o.phone}`;
   const info=(i,...x)=>h('div',{class:'info'},ic(i),h('span',{},...x));
-  const paid=h('input',{type:'checkbox',checked:o.paid});
-  const panel=h('div',{class:'manage'},o.pay_shot&&h('div',{class:'paybox'},h('b',{},o.paid?'✅ Payment Successful':'Payment screenshot आया है'),
-      h('button',{type:'button',class:'light',onclick:async e=>{await busy(e.currentTarget,async()=>showImage((await q(db.storage.from('payments').createSignedUrl(o.pay_shot,600))).signedUrl))}},ic('image'),' Screenshot देखें'),
-      !o.paid&&h('button',{type:'button',onclick:async e=>{
-        if(!confirm('क्या आपने bank / UPI app में पैसा देख लिया है?'))return;
-        const data={paid:true};if(o.status==='new')data.status='confirmed';
-        await busy(e.currentTarget,()=>update('orders',o.id,data));Object.assign(o,data);say('✅ Payment Successful, ऑर्डर confirm');
-        const fresh=orderCard(o,ws);fresh.querySelector('.ord').open=true;card.replaceWith(fresh)}},ic('check'),' Payment Successful करें')),
-    h('label',{class:'lab'},paid,'भुगतान मिल गया'),
-    h('div',{class:'cols two'},lab('Status',status),lab('किसे देना है',worker)),
-    h('div',{class:'cols two'},lab('दुकान का बिल ₹',cost),lab('ग्राहक से लेना ₹',total)),
-    h('div',{class:'line earn'},h('span',{},'आपका कमीशन'),profit));
+  const line=(n,v,c)=>h('div',{class:'line '+(c||'')},h('span',{},n),h('b',{},v));
+  const refresh=async()=>{
+    const row=await q(db.from('orders').select('*').eq('id',o.id).single());
+    const fresh=orderCard(row,ws);fresh.querySelector('.ord').open=true;card.replaceWith(fresh);
+  };
+  const button=(text,icon,work,cls,off)=>h('button',{type:'button',class:cls||'',disabled:off,onclick:async e=>{
+    try{await busy(e.currentTarget,async()=>{if(await work()!==false){say('✅ हो गया');await refresh()}})}catch(x){console.error(x);refresh()}}},ic(icon),' '+text);
+  const step=(action,ask)=>async()=>{if(ask&&!confirm(ask))return false;await act(db,o.code,action)};
+
+  const todo=[];
+  if(o.status==='new'&&o.total==null&&!service){
+    const amount=h('input',{type:'number',min:1,placeholder:'सामान की रकम ₹ (दुकान न भेजे तो)'});
+    todo.push(amount,button('Bill भेजें','paper-plane',async()=>{const n=+amount.value;if(!(n>0)){say('रकम लिखें');return false}
+      if(!confirm('सामान की रकम ₹'+n+' भेजें? बाद में बदल नहीं सकते।'))return false;await act(db,o.code,'quote',n)}));
+  }
+  if(o.status==='new'&&(o.total!=null||service))todo.push(button('Confirm करें','check',step('accept')));
+  if(o.status==='confirmed'&&!service)todo.push(button('Pack हो गया','box',step('pack'),'',o.pay_method==='qr'&&!o.paid));
+  if(o.status==='packed'||(o.status==='confirmed'&&service))todo.push(button('रास्ते में','truck',step('ship')));
+  if(o.status==='out')todo.push(button('पूरा हुआ','circle-check',step('deliver','पक्का?')));
+  if(!service&&(o.status==='packed'||o.status==='out'))todo.push(button('ग्राहक ने नहीं लिया','ban',step('refused','ऑर्डर रद्द होगा और ग्राहक का COD बंद होगा। पक्का?'),'del'));
+  if(open)todo.push(button('ऑर्डर रद्द करें','xmark',step('cancel','यह ऑर्डर रद्द करें?'),'del'));
+
+  const shop=select({'':'— कोई नहीं —',...Object.fromEntries(ws.filter(x=>x.active||x.id===o.worker_id).map(x=>[x.id,`${x.name} (${x.skill||''})`]))},o.worker_id);
+  if(open)shop.onchange=async()=>{shop.disabled=true;try{await q(db.rpc('assign_order',{p_code:o.code,p_shop:shop.value?+shop.value:null}));say('✅ भेज दिया');await refresh()}catch{shop.value=o.worker_id??'';shop.disabled=false}};
+  else shop.disabled=true;
+
+  const history=h('div',{});
+  const log=h('details',{ontoggle:async()=>{if(!log.open)return;
+    const rows=await q(db.from('order_log').select('*').eq('order_id',o.id).order('id'));
+    history.replaceChildren(...rows.map(r=>h('div',{class:'m'},`${when(r.at)} • ${r.actor}: ${r.action}`)))}},h('summary',{},'किसने क्या किया'),history);
+
+  const panel=h('div',{class:'manage'},
+    o.pay_shot&&h('div',{class:'paybox'},h('b',{},o.paid?'✅ Payment Successful':'Payment screenshot आया है'),
+      button('Screenshot देखें','image',async()=>{showImage((await q(db.storage.from('payments').createSignedUrl(o.pay_shot,600))).signedUrl);return false},'light')),
+    !o.paid&&o.total!=null&&o.status!=='cancelled'&&h('div',{class:'btns'},
+      button('पैसा मिल गया','check',step('paid','क्या आपने bank / UPI app में ₹'+o.total+' देख लिया है?')),
+      o.pay_shot&&button('Screenshot गलत','rotate-left',step('shot_reject','ग्राहक से दोबारा screenshot माँगें?'),'del')),
+    o.paid&&o.status==='cancelled'&&h('div',{class:'remark'},'⚠️ ₹'+o.total+' ग्राहक को लौटाना है'),
+    lab('दुकान / मिस्त्री',shop),
+    o.total!=null?h('div',{class:'box'},line('सामान','₹'+(o.goods??o.total)),line('Delivery','₹'+o.delivery),line('कुल (lock)','₹'+o.total,'sum'),line('आपका कमीशन','₹'+o.commission)):!service&&h('div',{class:'m'},'Bill अभी नहीं बना'),
+    o.cancel_reason&&h('div',{class:'remark'},o.cancel_reason),
+    h('div',{class:'todo'},todo),log,
+    w&&h('a',{class:'btn wa',target:'_blank',rel:'noopener',href:`https://wa.me/91${w.phone}?text=${encodeURIComponent(msg)}`},ic('paper-plane'),' WhatsApp भेजें'));
+
   const ord=h('details',{class:'ord'},
     h('summary',{},h('div',{class:'avatar'},ic(CATS[o.category][0])),
-      h('div',{class:'grow'},h('b',{},o.customer_name),h('div',{class:'m'},`${when(o.created_at)}${o.total!=null?' • ₹'+o.total:''}`)),badge(ST,o.status),ic('chevron-down')),
-    h('div',{class:'contact'},info('phone',tel(o.phone)),info('location-dot',o.village),info('hashtag',o.code),info(o.pay_method==='qr'?'qrcode':'money-bill-wave',(o.pay_method==='qr'?'QR':'COD')+(o.paid?' • Paid':''))),
+      h('div',{class:'grow'},h('b',{},o.customer_name),h('div',{class:'m'},`${when(o.created_at)}${o.total!=null?' • ₹'+o.total:''}${w?' • '+w.name:''}`)),badge(ST,o.status),ic('chevron-down')),
+    h('div',{class:'contact'},info('phone',tel(o.phone)),info('location-dot',[o.area,o.village].filter(Boolean).join(', ')),info('hashtag',o.code),info(o.pay_method==='qr'?'qrcode':'money-bill-wave',(o.pay_method==='qr'?'QR':'COD')+(o.paid?' • Paid':''))),
     h('div',{class:'where'},o.address&&h('div',{},ic('location-dot'),' '+o.address),o.user_id&&photoButton(o.user_id)),
     h('div',{class:'box'},h('div',{class:'box-title'},names[o.category]),
       o.lines.map(l=>h('div',{class:'line'},h('span',{},l.name),h('b',{},'× '+l.qty))),
       o.note&&h('div',{class:'remark'},o.note)),
     panel);
-  const card=h('div',{class:'rec order st-'+o.status,'data-find':[o.code,o.customer_name,o.phone,o.village,o.note,...o.lines.map(l=>l.name)].join(' ').toLowerCase(),'data-status':o.status,'data-cat':o.category},ord);
-  editable(card,async()=>{
-    const data={status:status.value,worker_id:worker.value?+worker.value:null,shop_cost:val(cost),total:val(total),commission:earned(),paid:paid.checked};
-    await update('orders',o.id,data);Object.assign(o,data);
-    const fresh=orderCard(o,ws);fresh.querySelector('.ord').open=true;card.replaceWith(fresh);
-  });
-  panel.append(card.querySelector(':scope > .actions'));
-  if(w)panel.append(h('a',{class:'btn wa',target:'_blank',rel:'noopener',href:`https://wa.me/91${w.phone}?text=${encodeURIComponent(msg)}`},ic('paper-plane'),' WhatsApp भेजें'));
+  const card=h('div',{class:'rec order st-'+o.status,'data-find':[o.code,o.customer_name,o.phone,o.village,o.note,w?.name,...o.lines.map(l=>l.name)].join(' ').toLowerCase(),'data-status':o.status,'data-cat':o.category},ord);
   return card;
 }
 async function orders(body){
-  const[os,ws]=await Promise.all([allOrders(),q(db.from('workers').select('*').eq('active',true))]);
+  const[os,ws]=await Promise.all([allOrders(),q(db.from('workers').select('*').order('id'))]);
   const list=grid(os.map(o=>orderCard(o,ws)),'अभी कोई order नहीं है');
   list.classList.add('compact');
-  const text=h('input',{type:'search',placeholder:'नाम, mobile, गाँव, सामान, code खोजें'});
+  const text=h('input',{type:'search',placeholder:'नाम, mobile, गाँव, दुकान, सामान, code खोजें'});
   const count=h('div',{class:'m'}), pick={status:'',cat:''};
   const filter=()=>{
     const t=text.value.toLowerCase();let n=0;
@@ -171,11 +214,7 @@ async function orders(body){
     return row;
   };
   text.oninput=filter;
-  const percent=num(margin(),{max:50,step:0.5});
-  body.append(h('div',{class:'finder-bar'},text,chips('status',{new:'New',confirmed:'Confirmed',packed:'Packed',out:'On the way',done:'Delivered',cancelled:'Cancelled'}),chips('cat',names),count),list,
-    h('details',{class:'add-box'},h('summary',{},'कमीशन % : '+margin()),lab('दुकान के बिल पर कितना % जोड़ें',percent),
-      h('p',{class:'m'},'Packet वाले सामान पर कुल दाम MRP से ज़्यादा न रखें।'),
-      h('button',{type:'button',onclick:()=>{if(!leaveOk())return;store.set('gs-margin',percent.value||0);say('✅ Save हो गया');render()}},'Save')));
+  body.append(h('div',{class:'finder-bar'},text,chips('status',{new:'New',quoted:'Bill भेजा',confirmed:'Confirmed',packed:'Packed',out:'On the way',done:'Delivered',cancelled:'Cancelled'}),chips('cat',names),count),list);
   filter();
 }
 
@@ -229,15 +268,64 @@ async function users(body){
   });
   body.append(h('div',{class:'tools'},searchBox('Customer खोजें',cards)),grid(cards,'अभी कोई customer नहीं है'));
 }
+const KIND={shop:'दुकान',mistri:'मिस्त्री'};
 async function workers(body){
   const rows=await q(db.from('workers').select('*').order('id'));
-  body.append(h('details',{class:'add-box'},h('summary',{},'+ नया मिस्त्री / दुकान'),form(async v=>{await q(db.from('workers').insert(v));say('✅ जुड़ गया');render()},
-    field('name','Name'),phoneField('phone','WhatsApp Number'),field('skill','काम (बिजली, मिठाई…)'),h('button',{class:'big'},'Save'))),
+  const oneDefault=(id,kind)=>q(db.from('workers').update({is_default:false}).eq('kind',kind).neq('id',id));
+  body.append(h('p',{class:'m'},'हर दुकान को ID दें (mobile + password)। दुकानदार "घर सेवा दुकान" app में उसी से Login करेगा। "Default" वाली दुकान को नए ऑर्डर अपने-आप जाते हैं।'),
+    h('details',{class:'add-box'},h('summary',{},'+ नई दुकान / मिस्त्री'),form(async v=>{await q(db.from('workers').insert(v));say('✅ जुड़ गया, अब उसका password बनाएँ');render()},
+      h('select',{name:'kind'},Object.entries(KIND).map(([k,n])=>h('option',{value:k},n))),field('name','नाम'),phoneField('phone','Mobile Number'),field('skill','काम (किराना, बिजली, मिठाई…)'),h('button',{class:'big'},'Save'))),
     grid(rows.map(w=>{
-      const name=h('input',{value:w.name}), phone=h('input',{type:'tel',value:w.phone,maxlength:10}), skill=h('input',{value:w.skill});
-      return editable(h('div',{class:'rec'},lab('नाम',name),h('div',{class:'cols two'},lab('WhatsApp',phone),lab('काम',skill))),
-        ()=>update('workers',w.id,{name:name.value.trim(),phone:phone.value.trim(),skill:skill.value}),remove('workers',w.id));
-    })));
+      const name=h('input',{value:w.name}), phone=h('input',{type:'tel',value:w.phone,maxlength:10}), skill=h('input',{value:w.skill}), kind=select(KIND,w.kind);
+      const active=h('input',{type:'checkbox',checked:w.active}), def=h('input',{type:'checkbox',checked:w.is_default});
+      const pass=h('input',{type:'text',placeholder:'नया password (कम से कम 6)',autocomplete:'off',oninput:e=>e.stopPropagation()});
+      const give=h('button',{type:'button',class:'light',onclick:async()=>{
+        if(pass.value.length<6)return say('Password कम से कम 6 अक्षर का रखें');
+        if(unsaved())return say('पहले Save दबाएँ');
+        try{await busy(give,()=>account(db,{action:'partner',id:w.id,password:pass.value}));say('✅ ID तैयार: '+w.phone);render()}catch(e){console.error(e)}}},ic('key'),w.user_id?' Password बदलें':' ID बनाएँ');
+      return editable(h('div',{class:'rec'},h('div',{class:'head'},h('b',{},w.name),h('span',{class:'m'},w.user_id?'✅ ID है':'ID नहीं बनी')),
+        lab('नाम',name),h('div',{class:'cols two'},lab('Mobile',phone),lab('काम',skill)),lab('क्या है',kind),
+        h('label',{class:'lab'},active,'App में चालू (हटाना हो तो बंद करें)'),h('label',{class:'lab'},def,'Default: नए ऑर्डर इसी को'),
+        h('details',{},h('summary',{},'Login ID / password'),lab('ID: '+w.phone,pass),give)),
+        async()=>{
+          const data={name:name.value.trim(),phone:phone.value.trim(),skill:skill.value,kind:kind.value,active:active.checked,is_default:def.checked};
+          if(data.is_default)await oneDefault(w.id,data.kind);
+          await update('workers',w.id,data);
+          if(w.user_id&&data.phone!==w.phone)say('Number बदला है: नया password भी बनाएँ');
+          render();
+        });
+    }),'अभी कोई दुकान नहीं है'));
+}
+async function areas(body){
+  const[rows,ws,st]=await Promise.all([q(db.from('areas').select('*').order('id')),q(db.from('workers').select('id,name').eq('active',true).eq('kind','shop')),q(db.from('settings').select('delivery_charge').eq('id',1).single())]);
+  const shops={'':'Default दुकान',...Object.fromEntries(ws.map(w=>[w.id,w.name]))};
+  body.append(h('p',{class:'m'},'गाँव / इलाका जोड़ें और उसका delivery charge रखें। ग्राहक order करते समय इलाका चुनेगा।'),
+    h('details',{class:'add-box'},h('summary',{},'+ नया इलाका'),form(async v=>{await q(db.from('areas').insert({name:v.name.trim(),charge:v.charge,shop_id:v.shop_id||null}));say('✅ जुड़ गया');render()},
+      field('name','इलाका / गाँव का नाम'),field('charge','Delivery charge ₹',{type:'number',min:0,value:st.delivery_charge}),h('select',{name:'shop_id'},Object.entries(shops).map(([k,n])=>h('option',{value:k},n))),h('button',{class:'big'},'Save'))),
+    grid(rows.map(a=>{
+      const name=h('input',{value:a.name}), charge=num(a.charge), shop=select(shops,a.shop_id), active=h('input',{type:'checkbox',checked:a.active});
+      return editable(h('div',{class:'rec'},lab('नाम',name),h('div',{class:'cols two'},lab('Delivery ₹',charge),lab('दुकान',shop)),h('label',{class:'lab'},active,'चालू')),
+        ()=>update('areas',a.id,{name:name.value.trim(),charge:val(charge)??0,shop_id:shop.value?+shop.value:null,active:active.checked}),remove('areas',a.id));
+    }),'अभी कोई इलाका नहीं है। तब तक Settings वाला delivery charge लगेगा।'));
+}
+async function ledger(body){
+  const[rows,paid]=await Promise.all([q(db.rpc('shop_ledger')),q(db.from('settlements').select('*').order('id',{ascending:false}).limit(100))]);
+  const sum=k=>rows.reduce((s,r)=>s+Number(r[k]),0);
+  const line=(n,v,c)=>h('div',{class:'line '+(c||'')},h('span',{},n),h('b',{},v));
+  body.append(h('div',{class:'rec'},line('कुल बिक्री','₹'+sum('sales')),line('आपका कुल कमीशन','₹'+sum('commission'),'sum')),
+    h('p',{class:'m'},'Online पैसा आपके पास आता है, नकद दुकान के पास। नीचे हर दुकान का बाकी हिसाब है।'),
+    grid(rows.map(r=>{
+      const b=Number(r.balance), amount=h('input',{type:'number',min:1,value:b?Math.abs(b):''});
+      const settle=h('button',{type:'button',onclick:async()=>{const n=+amount.value;if(!(n>0))return say('रकम लिखें');
+        if(!confirm(b>0?`आपने ${r.name} को ₹${n} दे दिए?`:`${r.name} ने आपको ₹${n} दे दिए?`))return;
+        await busy(settle,()=>q(db.from('settlements').insert({shop_id:r.shop_id,amount:b>0?n:-n})));say('✅ हिसाब लिख दिया');render()}},b>0?'मैंने दे दिए':'मुझे मिल गए');
+      const old=paid.filter(p=>p.shop_id===r.shop_id);
+      return h('div',{class:'rec'},h('div',{class:'head'},h('b',{},r.name),h('span',{class:'m'},r.orders+' ऑर्डर पूरे')),
+        line('बिक्री','₹'+r.sales),line('कमीशन','₹'+r.commission),
+        line(b>0?'आपको देने हैं':b<0?'दुकान से लेने हैं':'हिसाब बराबर','₹'+Math.abs(b),'sum'),
+        b!==0&&h('div',{},amount,settle),
+        old.length>0&&h('details',{},h('summary',{},'पुराना लेन-देन'),old.map(p=>h('div',{class:'m'},`${when(p.created_at)} • ${p.amount>0?'दुकान को दिए':'दुकान से मिले'} ₹${Math.abs(p.amount)}`))));
+    }),'पहले दुकान जोड़ें'));
 }
 async function matches(body){
   const rows=await q(db.from('challenges').select('*').order('id',{ascending:false}).limit(200));
@@ -289,6 +377,10 @@ async function settings(body){
   const input=(v,extra={})=>h('input',{value:v,...extra});
   const phone=input(c.phone,{type:'tel',maxlength:10}), whatsapp=input(c.whatsapp,{type:'tel',maxlength:10}), address=input(c.address,{maxlength:200}), hours=input(c.hours,{maxlength:80,placeholder:'जैसे सुबह 8 से रात 8'});
   const upi=input(c.upi_id,{maxlength:80,placeholder:'name@bank'}), payee=input(c.payee,{maxlength:60}), qr=photoInput();
+  const delivery=num(c.delivery_charge), commission=num(c.commission), minimum=num(c.min_ration), limit=num(c.cod_limit);
+  body.append(editable(h('div',{class:'rec'},h('b',{},'ऑर्डर के नियम'),h('div',{class:'cols two'},lab('Delivery charge ₹',delivery),lab('आपका कमीशन ₹ (हर ऑर्डर)',commission)),
+    h('div',{class:'cols two'},lab('किराना कम से कम ₹',minimum),lab('इससे ऊपर सिर्फ़ QR ₹',limit)),h('p',{class:'m'},'बदलाव सिर्फ़ नए bill पर लागू होगा। पुराने ऑर्डर की रकम lock रहती है।')),
+    ()=>update('settings',1,{delivery_charge:val(delivery)??0,commission:val(commission)??0,min_ration:val(minimum)??0,cod_limit:val(limit)??0})));
   body.append(editable(h('div',{class:'rec'},h('b',{},'Payment QR'),c.qr_url&&h('img',{class:'house',src:c.qr_url,alt:'QR'}),lab('QR की फ़ोटो (2MB तक)',qr),lab('UPI ID',upi),lab('किसके नाम पर',payee)),
     async()=>{const data={upi_id:upi.value.trim()||null,payee:payee.value.trim()||null};if(qr.files[0])data.qr_url=await upload(qr.files[0]);await update('settings',1,data);render()}));
   body.append(editable(h('div',{class:'rec'},h('p',{class:'m'},'यह जानकारी वेबसाइट के "संपर्क करें" पेज पर सबको दिखेगी। खाली रखेंगे तो नहीं दिखेगी।'),

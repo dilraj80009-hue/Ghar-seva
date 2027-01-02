@@ -19,9 +19,10 @@ jobs:
       - run: |
           cp android/app/build/outputs/apk/user/debug/app-user-debug.apk ghar-seva.apk
           cp android/app/build/outputs/apk/admin/debug/app-admin-debug.apk ghar-seva-admin.apk
+          cp android/app/build/outputs/apk/shop/debug/app-shop-debug.apk ghar-seva-shop.apk
       - name: Publish download links
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view apk || gh release create apk --title "Ghar Seva App" --notes "Android app"
-          gh release upload apk ghar-seva.apk ghar-seva-admin.apk --clobber
+          gh release upload apk ghar-seva.apk ghar-seva-admin.apk ghar-seva-shop.apk --clobber
