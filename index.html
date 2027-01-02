@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0a5c43">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=15" rel="stylesheet">
+<link href="style.css?v=16" rel="stylesheet">
 </head>
 <body class="public">
 <header class="top"><div class="inner">
@@ -20,7 +20,7 @@
 <nav class="bottom" id="nav"><a href="#/"><i class="fa-solid fa-house"></i>होम</a><a href="#/service"><i class="fa-solid fa-bolt"></i>मिस्त्री</a><a href="#/c/ration"><i class="fa-solid fa-basket-shopping"></i>किराना</a><a href="#/orders"><i class="fa-solid fa-clipboard-list"></i>ऑर्डर</a><a href="#/account"><i class="fa-solid fa-circle-user"></i>प्रोफ़ाइल</a></nav>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="common.js?v=15"></script>
+<script src="common.js?v=16"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{flowType:'pkce'}});
 // Google सिर्फ़ तब दिखे जब Supabase में चालू हो
@@ -47,7 +47,7 @@ async function loadMe(){
   me=session?(await db.from('profiles').select('*').eq('id',session.user.id).maybeSingle()).data:null;
   const google=session?.user.app_metadata?.providers?.includes('google');
   needProfile=session&&!me&&google?{name:session.user.user_metadata?.full_name||''}:null;
-  if(me)me.google=google;
+  if(me){me.google=google;registerPush(db,'user')}
   if(me?.village)$('place').textContent=me.village;
 }
 const signIn=(phone,password)=>db.auth.signInWithPassword({email:phone+'@phone.gharseva.app',password});
@@ -323,7 +323,7 @@ function accountPage(){
     me?h('div',{class:'profile'},h('div',{class:'face'},me.name.slice(0,1).toUpperCase()),h('div',{},h('b',{},me.name),h('div',{},me.phone),me.village&&h('small',{},me.village)))
       :h('div',{class:'profile'},h('div',{class:'face'},ic('user')),h('div',{class:'grow'},h('b',{},'नमस्ते!'),h('div',{},'Login करके ऑर्डर करें')),h('button',{class:'light',onclick:()=>{after='#/account';go('#/login')}},'Login')),
     h('div',{class:'menu-list'},MENU.filter(([k])=>k!=='password'||!me?.google).map(([k,i,n,e])=>h('a',{href:'#/'+k},h('span',{class:'emo'},ic(i)),h('div',{class:'grow'},h('b',{},n),h('small',{},e)),ic('chevron-right')))),
-    me&&h('button',{class:'del big',onclick:async()=>{await db.auth.signOut();me=null;draft=null;paying=null;placed=null;cart={};saveCart();$('place').textContent='टेढ़ागाछ';go('#/')}},ic('right-from-bracket'),' Logout'));
+    me&&h('button',{class:'del big',onclick:async()=>{await dropPush(db);await db.auth.signOut();me=null;draft=null;paying=null;placed=null;cart={};saveCart();$('place').textContent='टेढ़ागाछ';go('#/')}},ic('right-from-bracket'),' Logout'));
 }
 const back=title=>h('div',{class:'row'},h('a',{class:'back',href:'#/account','aria-label':'वापस'},ic('arrow-left')),h('h2',{},title));
 function passwordPage(){

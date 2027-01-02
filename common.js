@@ -45,7 +45,7 @@ function ring(){
     o.frequency.value=n%2?660:880;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(g).connect(bell.destination);o.start(t);o.stop(t+.32)}}catch{}
 }
 // Website बदलने पर app खुद नया page उठा ले
-const APP_VERSION='15';
+const APP_VERSION='16';
 async function checkVersion(){
   try{
     const v=(await(await fetch('version.txt?t='+Date.now(),{cache:'no-store'})).text()).trim();
@@ -56,3 +56,18 @@ async function checkVersion(){
 }
 checkVersion();setInterval(checkVersion,180000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkVersion()});
+// Android app में notification के लिए phone दर्ज करना
+const phoneToken=()=>{try{return window.GharSeva?.pushToken()||''}catch{return''}};
+let pushSaved='';
+async function registerPush(db,app,tries=0){
+  if(!window.GharSeva)return;
+  const token=phoneToken();
+  if(!token){if(tries<10)setTimeout(()=>registerPush(db,app,tries+1),2000);return}
+  if(pushSaved===token)return;
+  const{error}=await db.rpc('save_push_token',{p_token:token,p_app:app});
+  if(!error)pushSaved=token;
+}
+async function dropPush(db){
+  const token=phoneToken();pushSaved='';
+  if(token)await db.rpc('drop_push_token',{p_token:token});
+}

@@ -1,6 +1,12 @@
 package com.gharseva.app;
 
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.webkit.JavascriptInterface;
+import com.google.firebase.messaging.FirebaseMessaging;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -20,6 +26,27 @@ public class MainActivity extends Activity {
     private long lastBack;
     private ValueCallback<Uri[]> fileResult;
     private WebView web;
+    private volatile String pushToken = "";
+
+    // Website yahan se is phone ka notification pata leti hai
+    private class Bridge {
+        @JavascriptInterface
+        public String pushToken() { return pushToken; }
+    }
+
+    private void setUpNotifications() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel("orders", "ऑर्डर", NotificationManager.IMPORTANCE_HIGH);
+            channel.enableVibration(true);
+            getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+        }
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+            if (task.isSuccessful() && task.getResult() != null) pushToken = task.getResult();
+        });
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -36,6 +63,8 @@ public class MainActivity extends Activity {
         settings.setUserAgentString(settings.getUserAgentString() + " GharSevaApp/2");
         settings.setMediaPlaybackRequiresUserGesture(false);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+        web.addJavascriptInterface(new Bridge(), "GharSeva");
+        setUpNotifications();
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {

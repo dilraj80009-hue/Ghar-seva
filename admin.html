@@ -8,14 +8,14 @@
 <meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=15" rel="stylesheet">
-<link href="admin.css?v=15" rel="stylesheet">
+<link href="style.css?v=16" rel="stylesheet">
+<link href="admin.css?v=16" rel="stylesheet">
 </head>
 <body class="admin">
 <div id="app"><div class="spin"></div></div>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="common.js?v=15"></script>
+<script src="common.js?v=16"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-admin'}});
 const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],ledger:['scale-balanced','हिसाब'],workers:['store','दुकान / मिस्त्री'],areas:['map-location-dot','इलाका / Delivery'],matches:['trophy','Cricket'],resets:['key','Password Requests'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Settings']};
@@ -67,7 +67,7 @@ function login(){
   app.replaceChildren(h('main',{class:'site narrow'},h('h2',{},'Admin Login'),form(async v=>{await q(db.auth.signInWithPassword(v));await start()},
     field('email','Email',{type:'email',autocomplete:'username'}),field('password','Password',{type:'password',autocomplete:'current-password'}),h('button',{class:'big'},'Login'))));
 }
-const logout=async()=>{if(!leaveOk())return;await db.auth.signOut();login()};
+const logout=async()=>{if(!leaveOk())return;await dropPush(db);await db.auth.signOut();login()};
 function go(k,filter){if(!leaveOk())return;tab=k;preset=filter||{};render()}
 let preset={}, period=7, metric='goods';
 const soundLabel=()=>store.get('gs-sound','on')==='on'?'Click Sound: On':'Click Sound: Off';
@@ -86,6 +86,7 @@ async function start(){
     h('header',{class:'a-top'},h('h1',{id:'title'}),h('button',{class:'light',onclick:e=>{if(leaveOk())busy(e.currentTarget,render)}},ic('rotate'),' Refresh')),
     h('main',{class:'a-main',id:'main'}),sheet,
     h('nav',{class:'a-nav'},MAIN.map(tabButton),h('button',{'data-tab':'more',onclick:()=>sheet.classList.toggle('open')},ic('ellipsis'),' More')));
+  registerPush(db,'admin');
   await render();
   watch();
 }

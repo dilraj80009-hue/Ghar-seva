@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' version '8.5.2' }
+plugins {
+    id 'com.android.application' version '8.5.2'
+    id 'com.google.gms.google-services' version '4.4.2'
+}
 android {
     namespace 'com.gharseva.app'
     compileSdk 34
@@ -6,8 +9,8 @@ android {
         applicationId 'com.gharseva.app'
         minSdk 23
         targetSdk 34
-        versionCode 5
-        versionName '2.1'
+        versionCode 6
+        versionName '2.2'
     }
     flavorDimensions 'who'
     productFlavors {
@@ -30,4 +33,7 @@ android {
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'com.google.firebase:firebase-messaging:24.0.0'
 }

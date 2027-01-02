@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "459345931707",
+    "project_id": "ghar-seva-500ad",
+    "storage_bucket": "ghar-seva-500ad.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:459345931707:android:502bcc1fcb0b3ce340a89e",
+        "android_client_info": {
+          "package_name": "com.gharseva.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJ4SWg0lybv_hULMW6D1xCvfegUTF-r5g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:459345931707:android:61c853fe518c6bb740a89e",
+        "android_client_info": {
+          "package_name": "com.gharseva.app.admin"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJ4SWg0lybv_hULMW6D1xCvfegUTF-r5g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:459345931707:android:abece1bcc474a9aa40a89e",
+        "android_client_info": {
+          "package_name": "com.gharseva.app.shop"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJ4SWg0lybv_hULMW6D1xCvfegUTF-r5g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
