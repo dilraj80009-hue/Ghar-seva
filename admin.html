@@ -18,7 +18,7 @@
 <script src="common.js?v=5"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-admin'}});
-const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket'],settings:['gear','Contact Settings']};
+const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Contact Settings']};
 const MAIN=['dash','orders','items','users'];
 let tab='dash', run=0;
 const names=Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v[1]]));
@@ -92,7 +92,7 @@ async function render(){
   document.getElementById('title').textContent=TABS[tab][1];
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab||(b.dataset.tab==='more'&&!MAIN.includes(tab))));
   main.replaceChildren(h('div',{class:'spin','aria-label':'Loading'}));
-  try{await({dash,orders,items,users,workers,matches,settings})[tab](body)}
+  try{await({dash,orders,items,users,workers,matches,banners,settings})[tab](body)}
   catch(e){console.error(e);body.replaceChildren(h('div',{class:'rec'},'Load नहीं हुआ। Refresh दबाएँ।'))}
   if(mine===run)main.replaceChildren(body);
 }
@@ -232,6 +232,32 @@ async function matches(body){
       h('div',{class:'cols two'},lab('Status',status),lab('Winner',winner))),
       ()=>update('challenges',c.id,{status:status.value,winner:winner.value||null}),remove('challenges',c.id));
   })));
+}
+const THEMES={orange:'Orange',navy:'Navy',green:'Green',pink:'Pink'};
+const LINKS={'#/c/ration':'किराना','#/service':'मिस्त्री','#/c/sweet':'मिठाई','#/c/wedding':'शादी','#/cricket':'क्रिकेट','#/contact':'संपर्क'};
+function bannerFields(b){
+  return {title:h('input',{value:b.title,maxlength:60,placeholder:'बड़ा text'}),subtitle:h('input',{value:b.subtitle,maxlength:90,placeholder:'छोटा text'}),
+    link:select(LINKS,b.link||'#/c/ration'),theme:select(THEMES,b.theme||'orange'),emoji:h('input',{value:b.emoji,maxlength:4}),photo:photoInput()};
+}
+const fieldRows=f=>[lab('Title',f.title),lab('छोटा text',f.subtitle),h('div',{class:'cols'},lab('Order Now से खुले',f.link),lab('रंग',f.theme),lab('Emoji',f.emoji)),lab('फ़ोटो (2MB तक)',f.photo)];
+async function bannerData(f){
+  const title=f.title.value.trim();
+  if(title.length<2){say('Title लिखें');throw new Error('title')}
+  const data={title,subtitle:f.subtitle.value.trim()||null,link:f.link.value,theme:f.theme.value,emoji:f.emoji.value.trim()||null};
+  if(f.photo.files[0])data.image_url=await upload(f.photo.files[0]);
+  return data;
+}
+async function banners(body){
+  const rows=await q(db.from('banners').select('*').order('id'));
+  const fresh=bannerFields({});
+  const add=h('button',{type:'button',class:'big',onclick:async()=>{try{await busy(add,async()=>q(db.from('banners').insert(await bannerData(fresh))));say('✅ Banner जुड़ गया');render()}catch(e){console.error(e)}}},'Save Banner');
+  body.append(h('details',{class:'add-box'},h('summary',{},'+ नया banner जोड़ें'),fieldRows(fresh),add),
+    grid(rows.map(b=>{
+      const f=bannerFields(b), show=h('input',{type:'checkbox',checked:b.active});
+      return editable(h('div',{class:'rec'},h('div',{class:'head'},h('b',{},b.title),h('label',{},show,'Show')),
+        h('details',{},h('summary',{},'Edit करें'),fieldRows(f))),
+        async()=>update('banners',b.id,{...await bannerData(f),active:show.checked}),remove('banners',b.id));
+    }),'कोई banner नहीं है'));
 }
 async function settings(body){
   const c=await q(db.from('settings').select('*').eq('id',1).single());

@@ -91,3 +91,13 @@ a.contact-row{text-decoration:none;color:var(--t)}
 main.enter{animation:rise .25s ease}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Banner ads */
+.ads{margin-top:10px}.slider{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.slider::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:start;display:flex;align-items:center;gap:10px;min-height:138px;padding:16px 18px;border-radius:20px;color:#fff;text-decoration:none;position:relative;overflow:hidden}
+.slide::after{content:'';position:absolute;right:-40px;top:-50px;width:170px;height:170px;border-radius:50%;background:rgba(255,255,255,.12)}
+.slide b{display:block;font-size:18px;line-height:1.4}.slide span{display:block;font-size:12px;opacity:.92}
+.slide em{display:inline-block;margin-top:10px;background:#fff;color:#0f172a;font-style:normal;font-weight:700;font-size:12px;border-radius:10px;padding:7px 14px}
+.slide .art{font-style:normal;font-size:58px;z-index:1}.slide img{width:96px;height:96px;object-fit:cover;border-radius:16px;z-index:1}
+.t-orange{background:linear-gradient(135deg,#f97316,#c2410c)}.t-navy{background:linear-gradient(135deg,#1e293b,#0f172a)}.t-green{background:linear-gradient(135deg,#059669,#065f46)}.t-pink{background:linear-gradient(135deg,#db2777,#9d174d)}
+.dots{display:flex;justify-content:center;gap:5px;margin-top:7px}.dots span{width:6px;height:6px;border-radius:6px;background:#cbd5e1;transition:width .2s}.dots span.on{width:18px;background:#f97316}

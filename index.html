@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0a5c43">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=9" rel="stylesheet">
+<link href="style.css?v=10" rel="stylesheet">
 </head>
 <body class="public">
 <header class="top"><div class="inner">
@@ -60,10 +60,35 @@ const product=i=>h('div',{class:'product'},
 const grid=list=>h('div',{class:'products'},list.map(product));
 const services=list=>list.map(i=>h('a',{class:'card row service',href:'#/book/'+i.id},h('span',{class:'emo'},i.emoji||'🔧'),h('b',{class:'grow'},i.name),h('span',{class:'add'},'बुक करें')));
 
+let banners=[];
+function adSection(){
+  const track=h('div',{class:'slider'}), dots=h('div',{class:'dots'});
+  const box=h('section',{class:'ads'},track,dots);
+  const draw=()=>{
+    box.hidden=!banners.length;
+    track.replaceChildren(...banners.map(b=>h('a',{class:'slide t-'+b.theme,href:b.link},
+      h('div',{class:'grow'},h('b',{},b.title),b.subtitle&&h('span',{},b.subtitle),h('em',{},'Order Now ',ic('arrow-right'))),
+      b.image_url?h('img',{src:b.image_url,alt:''}):h('i',{class:'art'},b.emoji||'🛍️'))));
+    dots.replaceChildren(...(banners.length>1?banners.map((_,n)=>h('span',{class:n?'':'on'})):[]));
+  };
+  track.onscroll=()=>{const n=Math.round(track.scrollLeft/(track.clientWidth+10));[...dots.children].forEach((d,i)=>d.classList.toggle('on',i===n))};
+  draw();
+  db.from('banners').select('*').eq('active',true).order('id').then(({data})=>{if(data&&JSON.stringify(data)!==JSON.stringify(banners)){banners=data;draw()}});
+  return box;
+}
+// banner अपने-आप आगे बढ़े
+let touched=0;
+addEventListener('touchstart',e=>{if(e.target.closest?.('.slider'))touched=Date.now()},{passive:true});
+setInterval(()=>{
+  const t=document.querySelector('.slider');
+  if(!t||document.hidden||Date.now()-touched<6000||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const next=t.scrollLeft+t.clientWidth+10;
+  t.scrollTo({left:next>=t.scrollWidth-5?0:next,behavior:'smooth'});
+},4000);
 function home(){
   app.replaceChildren(
     h('div',{class:'chips'},[['#/c/ration','🛒 किराना'],['#/service','⚡ मिस्त्री'],['#/c/sweet','🍬 मिठाई'],['#/c/wedding','💍 शादी'],['#/cricket','🏏 क्रिकेट']].map(([u,t])=>h('a',{href:u},t))),
-    h('a',{class:'banner',href:'#/c/ration'},h('div',{},h('b',{},'पूरी लिस्ट लिखकर भेजें'),h('span',{},'घर का सारा किराना एक बार में')),ic('arrow-right')),
+    adSection(),
     h('h2',{},'किराना सामान'),grid(items.filter(i=>i.category==='ration')),
     h('h2',{},'मिस्त्री सेवा'),...services(items.filter(i=>i.category==='service')));
 }
