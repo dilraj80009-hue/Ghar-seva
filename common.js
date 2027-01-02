@@ -44,3 +44,15 @@ function ring(){
   try{wakeBell();for(let n=0;n<3;n++){const o=bell.createOscillator(),g=bell.createGain(),t=bell.currentTime+n*.35;
     o.frequency.value=n%2?660:880;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(g).connect(bell.destination);o.start(t);o.stop(t+.32)}}catch{}
 }
+// Website बदलने पर app खुद नया page उठा ले
+const APP_VERSION='15';
+async function checkVersion(){
+  try{
+    const v=(await(await fetch('version.txt?t='+Date.now(),{cache:'no-store'})).text()).trim();
+    const typing=document.querySelector('.dirty,.viewer')||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);
+    if(!/^[0-9]+$/.test(v)||v===APP_VERSION||typing||sessionStorage.getItem('gs-update')===v)return;
+    sessionStorage.setItem('gs-update',v);location.replace(location.pathname+'?u='+v+location.hash);
+  }catch{}
+}
+checkVersion();setInterval(checkVersion,180000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkVersion()});
