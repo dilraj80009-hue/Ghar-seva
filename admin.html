@@ -8,14 +8,14 @@
 <meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=13" rel="stylesheet">
-<link href="admin.css?v=13" rel="stylesheet">
+<link href="style.css?v=14" rel="stylesheet">
+<link href="admin.css?v=14" rel="stylesheet">
 </head>
 <body class="admin">
 <div id="app"><div class="spin"></div></div>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="common.js?v=13"></script>
+<script src="common.js?v=14"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-admin'}});
 const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],ledger:['scale-balanced','हिसाब'],workers:['store','दुकान / मिस्त्री'],areas:['map-location-dot','इलाका / Delivery'],matches:['trophy','Cricket'],resets:['key','Password Requests'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Settings']};
@@ -68,7 +68,8 @@ function login(){
     field('email','Email',{type:'email',autocomplete:'username'}),field('password','Password',{type:'password',autocomplete:'current-password'}),h('button',{class:'big'},'Login'))));
 }
 const logout=async()=>{if(!leaveOk())return;await db.auth.signOut();login()};
-function go(k){if(!leaveOk())return;tab=k;render()}
+function go(k,filter){if(!leaveOk())return;tab=k;preset=filter||{};render()}
+let preset={}, period=7, metric='goods';
 const soundLabel=()=>store.get('gs-sound','on')==='on'?'Click Sound: On':'Click Sound: Off';
 const soundButton=()=>h('button',{class:'sound',onclick:e=>{store.set('gs-sound',store.get('gs-sound','on')==='on'?'off':'on');document.querySelectorAll('.sound span').forEach(x=>x.textContent=soundLabel())}},ic('volume-high'),h('span',{},soundLabel()));
 
@@ -114,21 +115,54 @@ async function render(){
   if(mine===run)main.replaceChildren(body);
 }
 
+const PERIODS={1:'आज',7:'7 दिन',30:'30 दिन',0:'सब'};
+const since=days=>days?new Date().setHours(0,0,0,0)-(days-1)*864e5:0;
+const isOpen=o=>!['done','cancelled'].includes(o.status);
+const FLAGS={pay:['भुगतान जाँचें','qrcode',o=>Boolean(o.pay_shot&&!o.paid&&o.status!=='cancelled')],
+  noshop:['दुकान नहीं मिली','store-slash',o=>isOpen(o)&&!o.worker_id],
+  refund:['पैसा लौटाना है','rotate-left',o=>Boolean(o.paid&&o.status==='cancelled')]};
+const STATUS={new:['bell','New','#f59e0b'],quoted:['receipt','Bill भेजा','#8b5cf6'],confirmed:['thumbs-up','Confirmed','#3b82f6'],packed:['box','Packed','#06b6d4'],out:['truck','On the way','#f97316'],done:['circle-check','Completed','#10b981'],cancelled:['circle-xmark','Cancelled','#ef4444']};
+const rupees=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const add=(list,key)=>list.reduce((s,o)=>s+Number(o[key]||0),0);
+// हर दिन का column (सब = पिछले 30 दिन)
+function chart(done){
+  const days=period||30, n=days===1?7:days, start=since(n);
+  const bars=Array.from({length:n},(_,i)=>{const from=new Date(start+i*864e5+432e5);from.setHours(0,0,0,0);
+    const list=done.filter(o=>new Date(o.created_at).toDateString()===from.toDateString());
+    return{day:from,value:add(list,metric)}});
+  const max=Math.max(1,...bars.map(x=>x.value)), info=h('div',{class:'m'},'कुल '+rupees(bars.reduce((s,x)=>s+x.value,0))+' • किसी bar को दबाएँ');
+  const label=x=>x.day.toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+  return h('div',{class:'rec'},h('div',{class:'head'},h('b',{},'कमाई का graph'),
+      h('div',{class:'chips'},Object.entries({goods:'Sales',commission:'Commission'}).map(([k,t])=>h('button',{type:'button',class:metric===k?'on':'',onclick:()=>{metric=k;render()}},t)))),
+    info,h('div',{class:'bars'},bars.map(x=>h('button',{type:'button','aria-label':label(x)+' '+rupees(x.value),onclick:()=>{info.textContent=label(x)+': '+rupees(x.value)}},h('i',{style:`height:${Math.round(x.value/max*100)}%`})))),
+    h('div',{class:'axis'},h('span',{},label(bars[0])),h('span',{},label(bars[n-1]))));
+}
+function ranking(title,rows,text,pick){
+  const max=Math.max(1,...rows.map(r=>r[1]));
+  return h('div',{class:'rec'},h('b',{},title),rows.length?rows.map(([name,v])=>h('div',{class:'rank',onclick:pick&&(()=>pick(name))},
+    h('div',{class:'head'},h('span',{},name),h('b',{},text(v))),h('div',{class:'meter'},h('i',{style:`width:${Math.round(v/max*100)}%`})))):h('div',{class:'m'},'अभी data नहीं है'));
+}
+const top5=map=>Object.entries(map).sort((a,b)=>b[1]-a[1]).slice(0,5);
 async function dash(body){
-  const[os,ps]=await Promise.all([allOrders(),q(db.from('profiles').select('id').limit(1000))]);
-  const done=os.filter(o=>o.status==='done'), total=(k)=>done.reduce((s,o)=>s+Number(o[k]||0),0);
-  const stat=(i,n,v)=>h('div',{class:'a-stat'},h('span',{},ic(i),n),h('b',{},String(v)));
-  const open=o=>!['done','cancelled'].includes(o.status);
-  const todo=[[os.filter(o=>o.pay_shot&&!o.paid&&o.status!=='cancelled'),'भुगतान जाँचें'],
-    [os.filter(o=>open(o)&&!o.worker_id),'किसी दुकान को नहीं मिला'],
-    [os.filter(o=>o.paid&&o.status==='cancelled'),'रद्द ऑर्डर का पैसा लौटाना है']];
-  const row=(o,why)=>h('div',{class:'rec'+(why?' warn':''),onclick:()=>go('orders')},
-    h('div',{class:'head'},h('b',{},o.customer_name),badge(ST,o.status)),h('div',{class:'m'},`${why?why+' • ':''}${names[o.category]} • ${when(o.created_at)} • #${o.code}`));
-  const urgent=todo.flatMap(([list,why])=>list.map(o=>row(o,why)));
-  body.append(h('div',{class:'a-stats'},stat('bell','New',os.filter(o=>o.status==='new').length),stat('truck','Progress',os.filter(o=>['quoted','confirmed','packed','out'].includes(o.status)).length),stat('check','Completed',done.length),
-    stat('box','Orders',os.length),stat('users','Customers',ps.length),stat('indian-rupee-sign','Sales','₹'+total('goods')),stat('coins','Commission','₹'+total('commission')),stat('motorcycle','Delivery','₹'+total('delivery'))),
-    ...(urgent.length?[h('h2',{},'आपको करना है'),grid(urgent)]:[]),
-    h('h2',{},'Recent Orders'),grid(os.slice(0,8).map(o=>row(o))));
+  const[all,ps,ws]=await Promise.all([allOrders(),q(db.from('profiles').select('id,created_at').limit(1000)),q(db.from('workers').select('id,name'))]);
+  const from=since(period), os=all.filter(o=>new Date(o.created_at)>=from), done=os.filter(o=>o.status==='done');
+  const kpi=(i,n,v,c,click)=>h('button',{type:'button',class:'kpi',style:'--c:'+c,onclick:click},h('span',{},ic(i)),h('b',{},String(v)),h('small',{},n));
+  const tile=(i,n,list,c,filter)=>h('button',{type:'button',class:'tile2',style:'--c:'+c,onclick:()=>go('orders',filter)},h('span',{},ic(i)),h('div',{},h('b',{},String(list.length)),h('small',{},n)),h('em',{},rupees(add(list,'total'))));
+  const shops={},things={};
+  for(const o of done){const w=ws.find(x=>x.id===o.worker_id);if(w)shops[w.name]=(shops[w.name]||0)+Number(o.goods||0);
+    for(const l of o.lines)things[l.name]=(things[l.name]||0)+l.qty}
+  const urgent=Object.entries(FLAGS).map(([k,[n,i,test]])=>[k,n,i,all.filter(test)]).filter(x=>x[3].length);
+  body.append(h('div',{class:'chips periods'},[1,7,30,0].map(k=>[k,PERIODS[k]]).map(([k,n])=>h('button',{type:'button',class:period===+k?'on':'',onclick:()=>{period=+k;render()}},n))),
+    h('div',{class:'kpis'},kpi('indian-rupee-sign','Sales (पूरे हुए)',rupees(add(done,'goods')),'#ea580c',()=>go('orders',{status:'done',period})),
+      kpi('coins','आपका Commission',rupees(add(done,'commission')),'#10b981',()=>go('ledger')),
+      kpi('box','कुल Orders',os.length,'#3b82f6',()=>go('orders',{period})),
+      kpi('users','नए Customers',ps.filter(p=>new Date(p.created_at)>=from).length,'#8b5cf6',()=>go('users'))),
+    ...(urgent.length?[h('h2',{},'⚠️ आपको करना है'),h('div',{class:'tiles'},urgent.map(([k,n,i,list])=>tile(i,n,list,'#ef4444',{flag:k})))]:[]),
+    h('h2',{},'Order की स्थिति'),h('div',{class:'tiles'},Object.entries(STATUS).map(([k,[i,n,c]])=>tile(i,n,os.filter(o=>o.status===k),c,{status:k,period}))),
+    h('h2',{},'Order के प्रकार'),h('div',{class:'tiles'},Object.entries(names).map(([k,n])=>tile(CATS[k][0],n,os.filter(o=>o.category===k),'#0f172a',{cat:k,period}))),
+    h('h2',{},'Reports'),h('div',{class:'a-grid'},chart(all.filter(o=>o.status==='done')),
+      ranking('दुकान के हिसाब से बिक्री',top5(shops),rupees,name=>go('orders',{text:name,status:'done',period})),
+      ranking('सबसे ज़्यादा बिकने वाला सामान',top5(things),v=>v+' बार/नग')));
 }
 
 function showImage(url){const o=h('div',{class:'viewer',onclick:()=>o.remove()},h('img',{src:url,alt:'घर की फ़ोटो'}),h('b',{},'✕ बंद करें'));document.body.append(o)}
@@ -199,22 +233,25 @@ function orderCard(o,ws){
 }
 async function orders(body){
   const[os,ws]=await Promise.all([allOrders(),q(db.from('workers').select('*').order('id'))]);
-  const list=grid(os.map(o=>orderCard(o,ws)),'अभी कोई order नहीं है');
+  const from=since(preset.period), flag=FLAGS[preset.flag];
+  const shown=os.filter(o=>new Date(o.created_at)>=from&&(!flag||flag[2](o)));
+  const list=grid(shown.map(o=>orderCard(o,ws)),'इस category में कोई order नहीं है');
   list.classList.add('compact');
   const text=h('input',{type:'search',placeholder:'नाम, mobile, गाँव, दुकान, सामान, code खोजें'});
-  const count=h('div',{class:'m'}), pick={status:'',cat:''};
+  const count=h('div',{class:'m'}), pick={status:preset.status||'',cat:preset.cat||''};
+  text.value=preset.text||'';
   const filter=()=>{
     const t=text.value.toLowerCase();let n=0;
     for(const c of list.children){c.hidden=!((c.dataset.find||'').includes(t)&&(!pick.status||c.dataset.status===pick.status)&&(!pick.cat||c.dataset.cat===pick.cat));if(!c.hidden&&c.dataset.status)n++}
     count.textContent=n+' orders';
   };
   const chips=(key,opts)=>{
-    const row=h('div',{class:'chips'},Object.entries({'':'All',...opts}).map(([k,n])=>h('button',{type:'button',class:k===''?'on':'',onclick:e=>{
-      pick[key]=k;for(const b of row.children)b.classList.toggle('on',b===e.currentTarget);filter()}},n+(key==='status'&&k?' ('+os.filter(o=>o.status===k).length+')':''))));
+    const row=h('div',{class:'chips'},Object.entries({'':'All',...opts}).map(([k,n])=>h('button',{type:'button',class:k===pick[key]?'on':'',onclick:e=>{
+      pick[key]=k;for(const b of row.children)b.classList.toggle('on',b===e.currentTarget);filter()}},n+(key==='status'&&k?' ('+shown.filter(o=>o.status===k).length+')':''))));
     return row;
   };
   text.oninput=filter;
-  body.append(h('div',{class:'finder-bar'},text,chips('status',{new:'New',quoted:'Bill भेजा',confirmed:'Confirmed',packed:'Packed',out:'On the way',done:'Delivered',cancelled:'Cancelled'}),chips('cat',names),count),list);
+  body.append(h('div',{class:'finder-bar'},(preset.period||flag)&&h('button',{type:'button',class:'light',onclick:()=>go('orders')},(flag?flag[0]:PERIODS[preset.period])+' ✕ सब देखें'),text,chips('status',{new:'New',quoted:'Bill भेजा',confirmed:'Confirmed',packed:'Packed',out:'On the way',done:'Delivered',cancelled:'Cancelled'}),chips('cat',names),count),list);
   filter();
 }
 

@@ -137,3 +137,4 @@ main.site{min-height:0}
 
 .s-quoted{background:#ede9fe;color:#5b21b6}.s-confirmed{background:#e0edff;color:#1b4e9b}.s-packed{background:#e0f2fe;color:#075985}.s-out{background:#ffedd5;color:#9a3412}
 .bill{background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:10px 12px;margin:8px 0}.bill .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+button.google{width:100%;margin-top:10px;background:#fff;color:var(--t);border:1px solid #d5dfdb;padding:11px}

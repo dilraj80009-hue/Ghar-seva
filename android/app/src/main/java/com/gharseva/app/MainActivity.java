@@ -32,6 +32,8 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setSupportZoom(false);
+        // Website ko pata chale ki Google login ke baad app mein lautna hai
+        settings.setUserAgentString(settings.getUserAgentString() + " GharSevaApp/2");
         settings.setMediaPlaybackRequiresUserGesture(false);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.setWebChromeClient(new WebChromeClient() {
@@ -67,7 +69,24 @@ public class MainActivity extends Activity {
                 view.loadDataWithBaseURL(null, page, "text/html", "utf-8", null);
             }
         });
-        if (state == null || web.restoreState(state) == null) web.loadUrl(home);
+        boolean restored = state != null && web.restoreState(state) != null;
+        if (!openLogin(getIntent()) && !restored) web.loadUrl(home);
+    }
+
+    // Google login ke baad browser yahin wapas bhejta hai
+    private boolean openLogin(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data == null || !"login".equals(data.getHost()) || !getPackageName().equals(data.getScheme())) return false;
+        String query = data.getEncodedQuery();
+        web.loadUrl(home + (query == null ? "" : "?" + query));
+        intent.setData(null);
+        return true;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openLogin(intent);
     }
 
     @Override

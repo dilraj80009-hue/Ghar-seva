@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0a5c43">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=13" rel="stylesheet">
+<link href="style.css?v=14" rel="stylesheet">
 </head>
 <body class="public">
 <header class="top"><div class="inner">
@@ -20,9 +20,24 @@
 <nav class="bottom" id="nav"><a href="#/"><i class="fa-solid fa-house"></i>होम</a><a href="#/service"><i class="fa-solid fa-bolt"></i>मिस्त्री</a><a href="#/c/ration"><i class="fa-solid fa-basket-shopping"></i>किराना</a><a href="#/orders"><i class="fa-solid fa-clipboard-list"></i>ऑर्डर</a><a href="#/account"><i class="fa-solid fa-circle-user"></i>प्रोफ़ाइल</a></nav>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="common.js?v=13"></script>
+<script src="common.js?v=14"></script>
 <script>
-const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{flowType:'pkce'}});
+// Google सिर्फ़ तब दिखे जब Supabase में चालू हो
+const appVersion=Number(navigator.userAgent.match(/GharSevaApp\/(\d+)/)?.[1]||0), oldApp=!appVersion&&/; wv\)/.test(navigator.userAgent);
+let googleOn=false, needProfile=null;
+const googleReady=fetch(SUPABASE_URL+'/auth/v1/settings',{headers:{apikey:SUPABASE_KEY}}).then(r=>r.json()).then(s=>{googleOn=Boolean(s.external?.google)}).catch(()=>{});
+async function googleLogin(){
+  const{error}=await db.auth.signInWithOAuth({provider:'google',options:{redirectTo:appVersion?'com.gharseva.app://login':location.origin+location.pathname}});
+  if(error)say('Google login अभी नहीं हो पाया');
+}
+function profilePage(){
+  if(!needProfile)return redirect('#/');
+  app.replaceChildren(h('div',{class:'narrow'},h('h2',{},'एक आख़िरी कदम'),h('p',{class:'m'},'ऑर्डर पहुँचाने के लिए नाम और mobile number चाहिए।'),
+    form(async v=>{await q(db.rpc('complete_profile',{p_name:v.name,p_phone:v.phone}));await loadMe();say('✅ Account तैयार');go(after);after='#/'},
+      field('name','आपका नाम',{value:needProfile.name}),phoneField('phone','Mobile Number'),h('button',{class:'big'},'आगे बढ़ें')),
+    h('button',{class:'light',onclick:async()=>{await db.auth.signOut();needProfile=null;go('#/login')}},'दूसरे तरीके से Login करें')));
+}
 let me=null, after='#/', items=[], cart={};
 try{cart=JSON.parse(localStorage.getItem('gs-cart'))||{}}catch{}
 const $=id=>document.getElementById(id);
@@ -30,6 +45,9 @@ const $=id=>document.getElementById(id);
 async function loadMe(){
   const{data:{session}}=await db.auth.getSession();
   me=session?(await db.from('profiles').select('*').eq('id',session.user.id).maybeSingle()).data:null;
+  const google=session?.user.app_metadata?.providers?.includes('google');
+  needProfile=session&&!me&&google?{name:session.user.user_metadata?.full_name||''}:null;
+  if(me)me.google=google;
   if(me?.village)$('place').textContent=me.village;
 }
 const signIn=(phone,password)=>db.auth.signInWithPassword({email:phone+'@phone.gharseva.app',password});
@@ -237,6 +255,7 @@ function authPage(signup){
       field('password','Password (कम से कम 6)',{type:'password',minlength:6,autocomplete:signup?'new-password':'current-password'}),
       h('button',{class:'big'},signup?'Sign Up':'Login')),
     h('p',{},signup?'Account पहले से है? ':'नए हैं? ',h('a',{href:signup?'#/login':'#/signup'},signup?'Login करें':'Sign Up करें')),
+    googleOn&&!oldApp&&h('button',{type:'button',class:'google',onclick:googleLogin},h('i',{class:'fa-brands fa-google'}),' Google से Login करें'),
     !signup&&h('p',{class:'m'},h('a',{href:'#/forgot'},'Password भूल गए?'))));
 }
 
@@ -303,7 +322,7 @@ function accountPage(){
   app.replaceChildren(h('h2',{},'प्रोफ़ाइल'),
     me?h('div',{class:'profile'},h('div',{class:'face'},me.name.slice(0,1).toUpperCase()),h('div',{},h('b',{},me.name),h('div',{},me.phone),me.village&&h('small',{},me.village)))
       :h('div',{class:'profile'},h('div',{class:'face'},ic('user')),h('div',{class:'grow'},h('b',{},'नमस्ते!'),h('div',{},'Login करके ऑर्डर करें')),h('button',{class:'light',onclick:()=>{after='#/account';go('#/login')}},'Login')),
-    h('div',{class:'menu-list'},MENU.map(([k,i,n,e])=>h('a',{href:'#/'+k},h('span',{class:'emo'},ic(i)),h('div',{class:'grow'},h('b',{},n),h('small',{},e)),ic('chevron-right')))),
+    h('div',{class:'menu-list'},MENU.filter(([k])=>k!=='password'||!me?.google).map(([k,i,n,e])=>h('a',{href:'#/'+k},h('span',{class:'emo'},ic(i)),h('div',{class:'grow'},h('b',{},n),h('small',{},e)),ic('chevron-right')))),
     me&&h('button',{class:'del big',onclick:async()=>{await db.auth.signOut();me=null;draft=null;paying=null;placed=null;cart={};saveCart();$('place').textContent='टेढ़ागाछ';go('#/')}},ic('right-from-bracket'),' Logout'));
 }
 const back=title=>h('div',{class:'row'},h('a',{class:'back',href:'#/account','aria-label':'वापस'},ic('arrow-left')),h('h2',{},title));
@@ -412,16 +431,24 @@ async function route(){
   scrollTo(0,0);$('search').value='';
   const tab=a==='service'||a==='book'?'#/service':a==='c'&&b==='ration'?'#/c/ration':a==='orders'?'#/orders':['account','login','signup','forgot','address','password','how','help','contact','about','privacy'].includes(a)?'#/account':!a?'#/':'';
   for(const l of $('nav').children)l.classList.toggle('on',l.getAttribute('href')===tab);
+  if(needProfile&&a!=='profile'&&a!=='privacy')return go('#/profile');
   try{
     await loadItems();saveCart();
-    await(a==='c'&&b==='ration'?grocery():a==='c'&&CATS[b]&&b!=='service'?section(b):a==='service'||(a==='c'&&b==='service')?serviceList():a==='book'?book(+b):a==='cart'?cartPage():a==='checkout'?checkoutPage():a==='pay'?payPage():a==='done'?donePage():a==='forgot'?forgotPage():a==='address'?addressPage():a==='password'?passwordPage():a==='cricket'?cricket():a==='orders'?myOrders():a==='account'?accountPage():a==='login'?authPage(false):a==='signup'?authPage(true):a==='how'?howPage():a==='help'?helpPage():a==='contact'?contactPage():a==='about'?aboutPage():a==='privacy'?privacyPage():home());
+    if(a==='login'||a==='signup')await googleReady;
+    await(a==='c'&&b==='ration'?grocery():a==='c'&&CATS[b]&&b!=='service'?section(b):a==='service'||(a==='c'&&b==='service')?serviceList():a==='book'?book(+b):a==='profile'?profilePage():a==='cart'?cartPage():a==='checkout'?checkoutPage():a==='pay'?payPage():a==='done'?donePage():a==='forgot'?forgotPage():a==='address'?addressPage():a==='password'?passwordPage():a==='cricket'?cricket():a==='orders'?myOrders():a==='account'?accountPage():a==='login'?authPage(false):a==='signup'?authPage(true):a==='how'?howPage():a==='help'?helpPage():a==='contact'?contactPage():a==='about'?aboutPage():a==='privacy'?privacyPage():home());
     closeBar();
     app.classList.remove('enter');void app.offsetWidth;app.classList.add('enter');
   }catch(e){console.error(e);say('कुछ गड़बड़ हुई। दोबारा कोशिश करें।')}
 }
 $('search').addEventListener('input',e=>{const t=e.target.value.trim().toLowerCase();if(t)search(t);else route()});
 addEventListener('hashchange',route);
-loadMe().finally(route);
+loadMe().finally(()=>{
+  // Google से लौटने पर पते में से code हटाएँ
+  const back=new URLSearchParams(location.search);
+  if(back.has('error_description'))say('Google login नहीं हुआ');
+  if(location.search)history.replaceState(null,'',location.pathname+location.hash);
+  route();
+});
 </script>
 </body>
 </html>
