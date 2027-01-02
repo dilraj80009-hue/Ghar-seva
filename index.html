@@ -2,12 +2,12 @@
 <html lang="hi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>घर सेवा</title>
 <meta name="theme-color" content="#0a5c43">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=10" rel="stylesheet">
+<link href="style.css?v=11" rel="stylesheet">
 </head>
 <body class="public">
 <header class="top"><div class="inner">
@@ -99,17 +99,75 @@ function search(text){
 }
 function needLogin(back){return h('div',{class:'card'},h('p',{},'ऑर्डर करने के लिए पहले Login करें।'),h('button',{onclick:()=>{after=back;go('#/login')}},'Login / Sign Up'))}
 const village=()=>field('village','गाँव / मोहल्ला',{value:me.village});
-async function order(cat,village,lines,note){
-  const code=await q(db.rpc('place_order',{p_category:cat,p_village:village,p_lines:lines,p_note:note}));
-  await loadMe();return code;
+let draft=null;
+function checkout(groups){draft={groups};go('#/checkout')}
+function payBox(settings,amount){
+  return h('div',{class:'qr'},settings.qr_url?h('img',{src:settings.qr_url,alt:'Payment QR'}):!settings.upi_id&&h('p',{},'QR अभी नहीं जोड़ा गया है। भुगतान के लिए हमसे संपर्क करें।'),
+    settings.payee&&h('b',{},settings.payee),settings.upi_id&&h('div',{class:'m'},'UPI: '+settings.upi_id),amount!=null&&h('div',{class:'amount'},'₹'+amount),
+    h('div',{class:'m'},'QR scan करके भुगतान करें। (इसी फ़ोन से करना हो तो screenshot लेकर UPI app में खोलें, या UPI ID डालें।)'));
+}
+async function checkoutPage(){
+  if(!draft)return go('#/cart');
+  if(!me){after='#/checkout';return authPage(false)}
+  const settings=await q(db.from('settings').select('*').eq('id',1).single());
+  const goods=draft.groups.flatMap(g=>g.lines.map(l=>({...items.find(i=>i.id===l.id),qty:l.qty}))), note=draft.groups.map(g=>g.note).filter(Boolean).join('\n');
+  const total=!note&&goods.every(g=>g.price!=null)?goods.reduce((s,g)=>s+g.price*g.qty,0):null;
+  const qrReady=Boolean(settings.qr_url||settings.upi_id), cod=me.cod_allowed!==false;
+  let method=cod?'cod':'qr';
+  const ref=h('input',{name:'ref',placeholder:'भुगतान के बाद UTR / Transaction ID','aria-label':'UTR',maxlength:40,minlength:6});
+  const qr=h('div',{class:'card'},total!=null?[payBox(settings,total),ref]:h('p',{},'कुल दाम तय होने के बाद "मेरे ऑर्डर" में QR से भुगतान करें।'));
+  const option=(key,icon,title,text,off)=>h('label',{class:'pay'+(off?' off':'')},h('input',{type:'radio',name:'pay',value:key,checked:method===key,disabled:off,onchange:()=>{method=key;show()}}),
+    h('span',{class:'emo'},ic(icon)),h('div',{},h('b',{},title),h('div',{class:'m'},text)));
+  const show=()=>{qr.hidden=method!=='qr';ref.required=method==='qr'&&total!=null&&qrReady};
+  app.replaceChildren(h('h2',{},'Payment'),
+    h('div',{class:'card'},goods.map(g=>h('div',{class:'row between'},h('span',{},g.name+' × '+g.qty),g.price!=null&&h('b',{},'₹'+g.price*g.qty))),
+      note&&h('div',{class:'note'},note),h('div',{class:'row between total'},h('b',{},'कुल'),h('b',{},total!=null?'₹'+total:'फ़ोन पर तय होगा'))),
+    form(async v=>{
+      if(method==='qr'&&!qrReady){say('QR भुगतान अभी चालू नहीं है');return}
+      const codes=[];
+      while(draft.groups.length){
+        const g=draft.groups[0];
+        codes.push(await q(db.rpc('place_order',{p_category:g.cat,p_village:v.village,p_lines:g.lines,p_note:g.note,p_pay:method,p_ref:method==='qr'?ref.value:null})));
+        draft.groups.shift();g.lines.forEach(l=>setQty(l.id,0));
+      }
+      draft=null;await loadMe();say('✅ ऑर्डर मिल गया: '+codes.join(', '));go('#/orders');
+    },village(),h('a',{href:'#/address'},ic('location-dot'),me.address?' '+me.address+' (बदलें)':' पूरा पता और घर की फ़ोटो जोड़ें'),
+      h('h3',{},'भुगतान कैसे करेंगे?'),
+      option('cod','money-bill-wave','Cash on Delivery',cod?'सामान मिलने पर नकद':'आपके लिए अभी बंद है',!cod),
+      option('qr','qrcode','QR से भुगतान','UPI app से scan करें'),qr,h('button',{class:'big'},'ऑर्डर पक्का करें')));
+  show();
 }
 
+// पता और घर की फ़ोटो
+async function shrink(file){
+  const img=await createImageBitmap(file), k=Math.min(1,1280/Math.max(img.width,img.height)), c=h('canvas',{});
+  c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('photo')),'image/jpeg',.8));
+}
+async function addressPage(){
+  if(!me){after='#/address';return authPage(false)}
+  const photo=h('input',{type:'file',accept:'image/*'}), preview=h('img',{class:'house',alt:'आपका घर',hidden:true});
+  if(me.house_photo)db.storage.from('homes').createSignedUrl(me.house_photo,600).then(({data})=>{if(data){preview.src=data.signedUrl;preview.hidden=false}});
+  photo.onchange=()=>{if(photo.files[0]){preview.src=URL.createObjectURL(photo.files[0]);preview.hidden=false}};
+  app.replaceChildren(back('मेरा पता'),form(async v=>{
+    let path=me.house_photo;
+    if(photo.files[0]){
+      const blob=await shrink(photo.files[0]).catch(e=>{say('यह फ़ोटो नहीं खुली, दूसरी चुनें');throw e});
+      path=me.id+'/'+crypto.randomUUID()+'.jpg';
+      await q(db.storage.from('homes').upload(path,blob,{contentType:'image/jpeg'}));
+    }
+    await q(db.rpc('save_address',{p_village:v.village,p_address:v.address,p_landmark:v.landmark,p_photo:path}));
+    if(me.house_photo&&me.house_photo!==path)await db.storage.from('homes').remove([me.house_photo]);
+    await loadMe();say('✅ पता सेव हो गया');go(draft?'#/checkout':'#/account');
+  },village(),field('address','घर / गली / वार्ड',{value:me.address,required:false,maxlength:200}),field('landmark','पास की पहचान (स्कूल, मस्जिद, मंदिर…)',{value:me.landmark,required:false,maxlength:100}),
+    h('label',{class:'upload'},ic('camera'),' घर की फ़ोटो जोड़ें',photo),preview,h('p',{class:'m'},'यह फ़ोटो सिर्फ़ आप और घर सेवा admin देख सकते हैं।'),h('button',{class:'big'},'पता सेव करें')));
+}
 async function grocery(){
   const last=me?(await q(db.rpc('my_orders'))).find(o=>o.category==='ration'&&o.note):null;
   const list=h('textarea',{name:'note',rows:7,maxlength:3000,required:true,'aria-label':'सामान की लिस्ट',placeholder:'चावल 25 किलो\nआटा 10 किलो\nसाबुन 4'});
   app.replaceChildren(h('h2',{},'अपनी किराना लिस्ट भेजें'),h('p',{class:'m'},'हर सामान नई लाइन में लिखें। कम से कम ₹1000 का ऑर्डर। कुल दाम हम फ़ोन पर बताएँगे।'),
-    me?form(async v=>{const code=await order('ration',v.village,[],v.note);say('✅ ऑर्डर मिल गया: '+code);go('#/orders')},
-      list,last&&h('button',{type:'button',class:'light',onclick:()=>{list.value=last.note}},'पिछली लिस्ट भरें'),village(),h('button',{class:'big'},'लिस्ट भेजें'))
+    me?form(async v=>checkout([{cat:'ration',lines:[],note:v.note}]),
+      list,last&&h('button',{type:'button',class:'light',onclick:()=>{list.value=last.note}},'पिछली लिस्ट भरें'),h('button',{class:'big'},'Order Now'))
     :needLogin('#/c/ration'),
     h('h2',{},'या सामान चुनें'),grid(items.filter(i=>i.category==='ration')));
 }
@@ -118,7 +176,7 @@ function serviceList(){app.replaceChildren(h('h2',{},'मिस्त्री �
 function book(id){
   const i=items.find(x=>x.id===id&&x.category==='service');
   if(!i)return serviceList();
-  app.replaceChildren(h('h2',{},i.name),me?form(async v=>{const code=await order('service',v.village,[{id:i.id,qty:1}],v.note);say('✅ बुकिंग मिल गई: '+code);go('#/orders')},
+  app.replaceChildren(h('h2',{},i.name),me?form(async v=>{const code=await q(db.rpc('place_order',{p_category:'service',p_village:v.village,p_lines:[{id:i.id,qty:1}],p_note:v.note}));await loadMe();say('✅ बुकिंग मिल गई: '+code);go('#/orders')},
     h('textarea',{name:'note',rows:4,maxlength:1000,placeholder:'क्या खराब है? लिखें','aria-label':'क्या खराब है'}),village(),h('button',{class:'big'},'बुक करें')):needLogin('#/book/'+id));
 }
 function cartPage(){
@@ -128,15 +186,7 @@ function cartPage(){
   const draw=()=>{if(!inCart().length)return route();total.textContent=inCart().some(i=>i.price==null)?'कुल दाम: फ़ोन पर confirm होगा':'कुल: ₹'+sum(inCart())};
   const rows=list.map(i=>h('div',{class:'card row'},h('span',{class:'emo'},i.emoji||'🛒'),h('div',{class:'grow'},h('b',{},i.name),price(i)),stepper(i,draw)));
   app.replaceChildren(h('h2',{},'आपका Cart'),...rows,h('div',{class:'card'},total),
-    me?form(async v=>{
-      const codes=[];
-      for(const cat of [...new Set(inCart().map(i=>i.category))]){
-        const group=inCart().filter(i=>i.category===cat);
-        codes.push(await order(cat,v.village,group.map(i=>({id:i.id,qty:cart[i.id]})),''));
-        group.forEach(i=>setQty(i.id,0));
-      }
-      say('✅ ऑर्डर मिल गया: '+codes.join(', '));go('#/orders');
-    },village(),h('button',{class:'big'},'ऑर्डर करें')):needLogin('#/cart'));
+    me?h('button',{class:'big',onclick:()=>checkout([...new Set(inCart().map(i=>i.category))].map(cat=>({cat,note:'',lines:inCart().filter(i=>i.category===cat).map(i=>({id:i.id,qty:cart[i.id]}))})))},'Order Now'):needLogin('#/cart'));
   draw();
 }
 function authPage(signup){
@@ -156,11 +206,22 @@ function authPage(signup){
 }
 
 let seen='';
+function payState(o){
+  if(o.paid)return h('div',{class:'paid'},ic('circle-check'),' भुगतान मिल गया');
+  if(o.status==='cancelled'||o.category==='service')return null;
+  if(o.pay_ref)return h('div',{class:'m'},'भुगतान की जाँच हो रही है (UTR: '+o.pay_ref+')');
+  if(o.total==null)return h('div',{class:'m'},o.pay_method==='qr'?'दाम तय होने पर यहाँ QR से भुगतान करें':'Cash on Delivery');
+  return h('button',{class:'light',onclick:async e=>{
+    const button=e.currentTarget,settings=await q(db.from('settings').select('*').eq('id',1).single());
+    button.replaceWith(form(async v=>{await q(db.rpc('submit_payment',{p_code:o.code,p_ref:v.ref}));say('✅ भेज दिया, हम जाँच करेंगे');route()},
+      payBox(settings,o.total),field('ref','UTR / Transaction ID',{minlength:6,maxlength:40}),h('button',{class:'big'},'भुगतान कर दिया')));
+  }},ic('qrcode'),' QR से भुगतान करें');
+}
 const orderCards=rows=>rows.length?rows.map(o=>h('div',{class:'card'},
       h('div',{class:'row between'},h('b',{},CATS[o.category][1]),badge(ST,o.status)),
       h('div',{class:'m'},`#${o.code} • ${when(o.created_at)} • ${o.village}`),
       o.lines.map(l=>h('div',{},`${l.name} × ${l.qty}`)),o.note&&h('div',{class:'note'},o.note),
-      h('b',{},o.total!=null?'कुल: ₹'+o.total:'कुल दाम: फ़ोन पर confirm होगा')))
+      h('b',{},o.total!=null?'कुल: ₹'+o.total:'कुल दाम: फ़ोन पर confirm होगा'),payState(o)))
     :[h('div',{class:'card'},'अभी कोई ऑर्डर नहीं है।')];
 async function myOrders(){
   if(!me){after='#/orders';return authPage(false)}
@@ -172,7 +233,7 @@ async function myOrders(){
 // खुले हुए ऑर्डर पेज को अपने-आप ताज़ा रखें
 let checking=false;
 async function checkOrders(){
-  if(checking||!me||document.hidden||location.hash!=='#/orders'||!$('orderlist')||$('search').value)return;
+  if(checking||!me||document.hidden||document.querySelector('#orderlist form')||location.hash!=='#/orders'||!$('orderlist')||$('search').value)return;
   checking=true;
   try{
     const{data,error}=await db.rpc('my_orders');
@@ -187,21 +248,29 @@ document.addEventListener('visibilitychange',()=>{
   if(location.hash==='#/orders')checkOrders();
   else if(['','#/','#/c/sweet','#/c/wedding','#/service','#/cart'].includes(location.hash)&&!$('search').value&&!app.querySelector('input:not([value=""]),textarea'))route();
 });
-const MENU=[['orders','clipboard-list','मेरे ऑर्डर','My Orders'],['how','route','कैसे काम करता है','How it works'],['help','circle-question','मदद / सवाल-जवाब','Help & FAQ'],['contact','headset','संपर्क करें','Contact Us'],['about','circle-info','हमारे बारे में','About'],['privacy','shield-halved','Privacy और नियम','Privacy & Terms']];
+const MENU=[['orders','clipboard-list','मेरे ऑर्डर','My Orders'],['address','location-dot','मेरा पता','Address & House Photo'],['password','key','Password बदलें','Change Password'],['how','route','कैसे काम करता है','How it works'],['help','circle-question','मदद / सवाल-जवाब','Help & FAQ'],['contact','headset','संपर्क करें','Contact Us'],['about','circle-info','हमारे बारे में','About'],['privacy','shield-halved','Privacy और नियम','Privacy & Terms']];
 function accountPage(){
   app.replaceChildren(h('h2',{},'प्रोफ़ाइल'),
     me?h('div',{class:'profile'},h('div',{class:'face'},me.name.slice(0,1).toUpperCase()),h('div',{},h('b',{},me.name),h('div',{},me.phone),me.village&&h('small',{},me.village)))
       :h('div',{class:'profile'},h('div',{class:'face'},ic('user')),h('div',{class:'grow'},h('b',{},'नमस्ते!'),h('div',{},'Login करके ऑर्डर करें')),h('button',{class:'light',onclick:()=>{after='#/account';go('#/login')}},'Login')),
     h('div',{class:'menu-list'},MENU.map(([k,i,n,e])=>h('a',{href:'#/'+k},h('span',{class:'emo'},ic(i)),h('div',{class:'grow'},h('b',{},n),h('small',{},e)),ic('chevron-right')))),
-    me&&h('button',{class:'del big',onclick:async()=>{await db.auth.signOut();me=null;go('#/')}},ic('right-from-bracket'),' Logout'));
+    me&&h('button',{class:'del big',onclick:async()=>{await db.auth.signOut();me=null;draft=null;cart={};saveCart();$('place').textContent='टेढ़ागाछ';go('#/')}},ic('right-from-bracket'),' Logout'));
 }
 const back=title=>h('div',{class:'row'},h('a',{class:'back',href:'#/account','aria-label':'वापस'},ic('arrow-left')),h('h2',{},title));
+function passwordPage(){
+  if(!me){after='#/password';return authPage(false)}
+  app.replaceChildren(back('Password बदलें'),form(async v=>{
+    const{error}=await signIn(me.phone,v.old);
+    if(error){say('पुराना password गलत है');return}
+    await q(db.auth.updateUser({password:v.password}));say('✅ Password बदल गया');go('#/account');
+  },field('old','पुराना password',{type:'password',autocomplete:'current-password'}),field('password','नया password (कम से कम 6)',{type:'password',minlength:6,autocomplete:'new-password'}),h('button',{class:'big'},'सेव करें')));
+}
 function howPage(){
   const steps=[['user-plus','Account बनाएँ','नाम, मोबाइल नंबर और password से।'],['basket-shopping','सामान या सेवा चुनें','किराना की लिस्ट लिखें, cart में जोड़ें या मिस्त्री बुक करें।'],['location-dot','गाँव लिखकर भेजें','अपना गाँव या मोहल्ला सही-सही लिखें।'],['phone','Confirm','हम फ़ोन करके सामान और दाम पक्का करते हैं।'],['truck','Delivery या काम','सामान पहुँचता है या मिस्त्री आता है।'],['indian-rupee-sign','Cash दें','काम या सामान मिलने पर भुगतान करें।']];
   app.replaceChildren(back('कैसे काम करता है'),h('div',{class:'timeline'},steps.map(([i,t,d])=>h('div',{class:'card'},h('span',{class:'emo'},ic(i)),h('div',{},h('b',{},t),h('div',{class:'m'},d))))));
 }
 function helpPage(){
-  const faq=[['ऑर्डर कैसे करें?','Login करें, सामान चुनें या लिस्ट लिखें, गाँव लिखकर भेज दें।'],['किराना का कम से कम ऑर्डर कितना है?','₹1000 का।'],['लिस्ट का दाम कब पता चलेगा?','हम फ़ोन पर बताते हैं। तय होने पर "मेरे ऑर्डर" में भी दिखेगा।'],['भुगतान कैसे करें?','सामान या काम मिलने पर Cash से।'],['ऑर्डर बदलना या रद्द करना हो?','जल्दी से हमें फ़ोन या WhatsApp करें।'],['Password भूल गए?','हमें अपने उसी मोबाइल नंबर से फ़ोन करें, हम नया password लगा देंगे।'],['क्रिकेट चैलेंज में पैसे लगा सकते हैं?','नहीं। यह सिर्फ़ खेल के लिए है।']];
+  const faq=[['ऑर्डर कैसे करें?','Login करें, सामान चुनें या लिस्ट लिखें, गाँव लिखकर भेज दें।'],['किराना का कम से कम ऑर्डर कितना है?','₹1000 का।'],['लिस्ट का दाम कब पता चलेगा?','हम फ़ोन पर बताते हैं। तय होने पर "मेरे ऑर्डर" में भी दिखेगा।'],['भुगतान कैसे करें?','Cash on Delivery या QR (UPI) से।'],['ऑर्डर बदलना या रद्द करना हो?','जल्दी से हमें फ़ोन या WhatsApp करें।'],['Password भूल गए?','आपका password कोई और नहीं बदल सकता। याद हो तो प्रोफ़ाइल में बदलें, भूल गए हों तो हमसे संपर्क करें।'],['क्रिकेट चैलेंज में पैसे लगा सकते हैं?','नहीं। यह सिर्फ़ खेल के लिए है।']];
   app.replaceChildren(back('मदद / सवाल-जवाब'),...faq.map(([a,b])=>h('details',{class:'card faq'},h('summary',{},a),h('p',{},b))),h('a',{class:'btn',href:'#/contact'},ic('headset'),' और मदद चाहिए'));
 }
 async function contactPage(){
@@ -219,11 +288,11 @@ function aboutPage(){
 function privacyPage(){
   const part=(t,d)=>h('div',{class:'card'},h('b',{},t),h('p',{},d));
   app.replaceChildren(back('Privacy और नियम'),
-    part('हम क्या सेव करते हैं','आपका नाम, मोबाइल नंबर, गाँव और ऑर्डर। Password सुरक्षित (hash) रूप में रहता है।'),
+    part('हम क्या सेव करते हैं','आपका नाम, मोबाइल नंबर, पता, घर की फ़ोटो (अगर डालें), ऑर्डर और भुगतान का UTR। Password सुरक्षित (hash) रूप में रहता है और admin उसे देख या बदल नहीं सकता।'),
     part('किसे दिखता है','घर सेवा के admin को। ऑर्डर पूरा करने के लिए ज़रूरी जानकारी दुकान या मिस्त्री को भेजी जाती है।'),
     part('क्रिकेट चैलेंज','चैलेंज accept करने वाले को captain का नाम और नंबर दिखता है।'),
     part('Account हटाना','अपना account या जानकारी हटवाने के लिए हमसे संपर्क करें।'),
-    part('दाम और भुगतान','लिस्ट वाले ऑर्डर का दाम फ़ोन पर तय होता है। भुगतान delivery या काम के बाद Cash से।'));
+    part('दाम और भुगतान','लिस्ट वाले ऑर्डर का दाम फ़ोन पर तय होता है। भुगतान Cash या QR से।'));
 }
 async function cricket(){
   const rows=await q(db.rpc('list_challenges'));
@@ -249,11 +318,11 @@ async function cricket(){
 async function route(){
   const[,a,b]=location.hash.split('/');
   scrollTo(0,0);$('search').value='';
-  const tab=a==='service'||a==='book'?'#/service':a==='c'&&b==='ration'?'#/c/ration':a==='orders'?'#/orders':['account','login','signup','how','help','contact','about','privacy'].includes(a)?'#/account':!a?'#/':'';
+  const tab=a==='service'||a==='book'?'#/service':a==='c'&&b==='ration'?'#/c/ration':a==='orders'?'#/orders':['account','login','signup','address','password','how','help','contact','about','privacy'].includes(a)?'#/account':!a?'#/':'';
   for(const l of $('nav').children)l.classList.toggle('on',l.getAttribute('href')===tab);
   try{
     await loadItems();saveCart();
-    await(a==='c'&&b==='ration'?grocery():a==='c'&&CATS[b]&&b!=='service'?section(b):a==='service'||(a==='c'&&b==='service')?serviceList():a==='book'?book(+b):a==='cart'?cartPage():a==='cricket'?cricket():a==='orders'?myOrders():a==='account'?accountPage():a==='login'?authPage(false):a==='signup'?authPage(true):a==='how'?howPage():a==='help'?helpPage():a==='contact'?contactPage():a==='about'?aboutPage():a==='privacy'?privacyPage():home());
+    await(a==='c'&&b==='ration'?grocery():a==='c'&&CATS[b]&&b!=='service'?section(b):a==='service'||(a==='c'&&b==='service')?serviceList():a==='book'?book(+b):a==='cart'?cartPage():a==='checkout'?checkoutPage():a==='address'?addressPage():a==='password'?passwordPage():a==='cricket'?cricket():a==='orders'?myOrders():a==='account'?accountPage():a==='login'?authPage(false):a==='signup'?authPage(true):a==='how'?howPage():a==='help'?helpPage():a==='contact'?contactPage():a==='about'?aboutPage():a==='privacy'?privacyPage():home());
     app.classList.remove('enter');void app.offsetWidth;app.classList.add('enter');
   }catch(e){console.error(e);say('कुछ गड़बड़ हुई। दोबारा कोशिश करें।')}
 }

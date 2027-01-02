@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=5" rel="stylesheet">
+<link href="style.css?v=11" rel="stylesheet">
 <link href="admin.css?v=8" rel="stylesheet">
 </head>
 <body class="admin">
@@ -18,7 +18,7 @@
 <script src="common.js?v=5"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-admin'}});
-const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Contact Settings']};
+const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Payment & Contact']};
 const MAIN=['dash','orders','items','users'];
 let tab='dash', run=0;
 const names=Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v[1]]));
@@ -107,6 +107,11 @@ async function dash(body){
       h('div',{class:'head'},h('b',{},o.customer_name),badge(ST,o.status)),h('div',{class:'m'},`${names[o.category]} • ${when(o.created_at)} • #${o.code}`)))));
 }
 
+function showImage(url){const o=h('div',{class:'viewer',onclick:()=>o.remove()},h('img',{src:url,alt:'घर की फ़ोटो'}),h('b',{},'बंद करने के लिए दबाएँ'));document.body.append(o)}
+const photoButton=(user,known)=>h('button',{type:'button',class:'light',onclick:async e=>{await busy(e.currentTarget,async()=>{
+  const path=known??(await q(db.from('profiles').select('house_photo').eq('id',user).maybeSingle()))?.house_photo;
+  if(!path)return say('इस ग्राहक ने घर की फ़ोटो नहीं डाली है');
+  showImage((await q(db.storage.from('homes').createSignedUrl(path,600))).signedUrl)})}},ic('house'),' घर की फ़ोटो');
 const margin=()=>Number(store.get('gs-margin',5));
 function orderCard(o,ws){
   const status=select(ST,o.status), worker=select({'':'— चुनें —',...Object.fromEntries(ws.map(w=>[w.id,`${w.name} (${w.skill||''})`]))},o.worker_id);
@@ -118,21 +123,23 @@ function orderCard(o,ws){
   const w=ws.find(x=>x.id===o.worker_id);
   const msg=`Order ${o.code}\n${names[o.category]}\n${o.lines.map(l=>l.name+' x '+l.qty).join('\n')}\n${o.note||''}\n${o.customer_name}, ${o.village}\n${o.phone}`;
   const info=(i,...x)=>h('div',{class:'info'},ic(i),h('span',{},...x));
-  const panel=h('div',{class:'manage'},
+  const paid=h('input',{type:'checkbox',checked:o.paid});
+  const panel=h('div',{class:'manage'},h('label',{class:'lab'},paid,'भुगतान मिल गया (bank में जाँचकर ही लगाएँ)'),
     h('div',{class:'cols two'},lab('Status',status),lab('किसे देना है',worker)),
     h('div',{class:'cols two'},lab('दुकान का बिल ₹',cost),lab('ग्राहक से लेना ₹',total)),
     h('div',{class:'line earn'},h('span',{},'आपका कमीशन'),profit));
   const ord=h('details',{class:'ord'},
     h('summary',{},h('div',{class:'avatar'},ic(CATS[o.category][0])),
       h('div',{class:'grow'},h('b',{},o.customer_name),h('div',{class:'m'},`${when(o.created_at)}${o.total!=null?' • ₹'+o.total:''}`)),badge(ST,o.status),ic('chevron-down')),
-    h('div',{class:'contact'},info('phone',tel(o.phone)),info('location-dot',o.village),info('hashtag',o.code)),
+    h('div',{class:'contact'},info('phone',tel(o.phone)),info('location-dot',o.village),info('hashtag',o.code),info(o.pay_method==='qr'?'qrcode':'money-bill-wave',(o.pay_method==='qr'?'QR':'COD')+(o.paid?' • Paid':''))),
+    h('div',{class:'where'},o.address&&h('div',{},ic('location-dot'),' '+o.address),o.pay_ref&&h('div',{},'UTR: '+o.pay_ref),o.user_id&&photoButton(o.user_id)),
     h('div',{class:'box'},h('div',{class:'box-title'},names[o.category]),
       o.lines.map(l=>h('div',{class:'line'},h('span',{},l.name),h('b',{},'× '+l.qty))),
       o.note&&h('div',{class:'remark'},o.note)),
     panel);
   const card=h('div',{class:'rec order st-'+o.status,'data-find':[o.code,o.customer_name,o.phone,o.village,o.note,...o.lines.map(l=>l.name)].join(' ').toLowerCase(),'data-status':o.status,'data-cat':o.category},ord);
   editable(card,async()=>{
-    const data={status:status.value,worker_id:worker.value?+worker.value:null,shop_cost:val(cost),total:val(total),commission:earned()};
+    const data={status:status.value,worker_id:worker.value?+worker.value:null,shop_cost:val(cost),total:val(total),commission:earned(),paid:paid.checked};
     await update('orders',o.id,data);Object.assign(o,data);
     const fresh=orderCard(o,ws);fresh.querySelector('.ord').open=true;card.replaceWith(fresh);
   });
@@ -208,8 +215,10 @@ async function users(body){
       h('div',{class:'head'},h('b',{},p.name),h('span',{class:'m'},mine.length+' orders')),
       h('div',{},tel(p.phone),' • '+(p.village||'—')),h('div',{class:'m'},'Joined '+when(p.created_at)),
       mine.length>0&&h('details',{},h('summary',{},'Orders देखें'),mine.map(o=>h('div',{},`#${o.code} • ${names[o.category]} • ${ST[o.status]}`))),
-      h('div',{class:'actions'},h('button',{class:'light',onclick:async e=>{const b=e.currentTarget,password=prompt(p.name+' का नया password (कम से कम 6)');
-        if(password){await busy(b,()=>account(db,{action:'reset',user_id:p.id,password}));say('✅ Password बदल गया')}}},ic('key'),' Reset Password')));
+      h('div',{},[p.address,p.landmark].filter(Boolean).join(', ')),
+      h('label',{class:'lab'},h('input',{type:'checkbox',checked:p.cod_allowed,onchange:async e=>{const box=e.target;box.disabled=true;
+        try{await q(db.rpc('set_cod',{p_user:p.id,p_allowed:box.checked}));say(box.checked?'✅ COD चालू':'✅ COD बंद, अब सिर्फ़ QR')}catch{box.checked=!box.checked}finally{box.disabled=false}}}),'Cash on Delivery चालू'),
+      p.house_photo&&h('div',{class:'actions'},photoButton(p.id,p.house_photo)));
   });
   body.append(h('div',{class:'tools'},searchBox('Customer खोजें',cards)),grid(cards,'अभी कोई customer नहीं है'));
 }
@@ -263,6 +272,9 @@ async function settings(body){
   const c=await q(db.from('settings').select('*').eq('id',1).single());
   const input=(v,extra={})=>h('input',{value:v,...extra});
   const phone=input(c.phone,{type:'tel',maxlength:10}), whatsapp=input(c.whatsapp,{type:'tel',maxlength:10}), address=input(c.address,{maxlength:200}), hours=input(c.hours,{maxlength:80,placeholder:'जैसे सुबह 8 से रात 8'});
+  const upi=input(c.upi_id,{maxlength:80,placeholder:'name@bank'}), payee=input(c.payee,{maxlength:60}), qr=photoInput();
+  body.append(editable(h('div',{class:'rec'},h('b',{},'Payment QR'),c.qr_url&&h('img',{class:'house',src:c.qr_url,alt:'QR'}),lab('QR की फ़ोटो (2MB तक)',qr),lab('UPI ID',upi),lab('किसके नाम पर',payee)),
+    async()=>{const data={upi_id:upi.value.trim()||null,payee:payee.value.trim()||null};if(qr.files[0])data.qr_url=await upload(qr.files[0]);await update('settings',1,data);render()}));
   body.append(editable(h('div',{class:'rec'},h('p',{class:'m'},'यह जानकारी वेबसाइट के "संपर्क करें" पेज पर सबको दिखेगी। खाली रखेंगे तो नहीं दिखेगी।'),
     lab('Call नंबर',phone),lab('WhatsApp नंबर',whatsapp),lab('पता',address),lab('काम का समय',hours)),
     ()=>update('settings',1,{phone:phone.value.trim()||null,whatsapp:whatsapp.value.trim()||null,address:address.value.trim()||null,hours:hours.value.trim()||null})));

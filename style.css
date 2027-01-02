@@ -101,3 +101,23 @@ main.enter{animation:rise .25s ease}
 .slide .art{font-style:normal;font-size:58px;z-index:1}.slide img{width:96px;height:96px;object-fit:cover;border-radius:16px;z-index:1}
 .t-orange{background:linear-gradient(135deg,#f97316,#c2410c)}.t-navy{background:linear-gradient(135deg,#1e293b,#0f172a)}.t-green{background:linear-gradient(135deg,#059669,#065f46)}.t-pink{background:linear-gradient(135deg,#db2777,#9d174d)}
 .dots{display:flex;justify-content:center;gap:5px;margin-top:7px}.dots span{width:6px;height:6px;border-radius:6px;background:#cbd5e1;transition:width .2s}.dots span.on{width:18px;background:#f97316}
+
+/* App जैसा touch: web वाला highlight, उछाल और zoom बंद */
+html,body{overscroll-behavior:none;overflow-x:hidden;max-width:100%}
+*{-webkit-tap-highlight-color:transparent}
+body{touch-action:pan-x pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,.note,.contact,.where,.qr{-webkit-user-select:text;user-select:text}
+button,.btn,.product,.tile,.card,a.service,.bottom a,.chips a,.slide{transition:transform .12s ease}
+button:active:not(:disabled),.btn:active,.tile:active,a.card:active,.chips a:active,.slide:active,.bottom a:active{transform:scale(.96)}
+.product{animation:pop .3s ease both}.product:nth-child(2){animation-delay:.04s}.product:nth-child(3){animation-delay:.08s}.product:nth-child(4){animation-delay:.12s}
+.bottom a.on i{animation:bounce .35s ease}.step b{animation:bounce .25s ease}
+.pay{display:flex;align-items:center;gap:10px;border:1.5px solid var(--l);border-radius:14px;padding:10px;margin:8px 0}
+.pay input{width:18px;height:18px;accent-color:#ea580c}.pay:has(input:checked){border-color:#f97316;background:#fff7ed}.pay.off{opacity:.5}
+.qr{text-align:center}.qr img{width:220px;max-width:100%;border-radius:12px;display:block;margin:0 auto 8px}.amount{font-size:22px;font-weight:700}
+.total{border-top:1px dashed var(--l);margin-top:6px;padding-top:6px}.paid{color:#059669;font-weight:700}
+.upload{display:block;border:1.5px dashed #fdba74;border-radius:12px;padding:12px;margin:8px 0;color:#c2410c;font-weight:600;text-align:center}
+.house{display:block;max-width:100%;max-height:220px;border-radius:14px;margin:8px auto}.house[hidden]{display:none}
+.where{padding:6px 12px}
+.viewer{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.9);display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:16px;color:#fff}.viewer img{max-width:100%;max-height:80%}
+@keyframes pop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+@keyframes bounce{50%{transform:scale(1.25)}}

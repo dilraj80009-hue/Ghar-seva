@@ -24,6 +24,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view apk || gh release create apk --title "Ghar Seva App" --notes "Android app"
-          gh release upload apk ghar-seva-admin.apk --clobber
-          # Customer APK pehle se ho to use nahi badalte
-          gh release view apk --json assets --jq '.assets[].name' | grep -qx ghar-seva.apk || gh release upload apk ghar-seva.apk
+          gh release upload apk ghar-seva.apk ghar-seva-admin.apk --clobber
