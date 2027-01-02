@@ -11,11 +11,13 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
     private static final String HOST = "dilraj80009-hue.github.io";
     private static final int PICK_FILE = 1;
     private String home;
+    private long lastBack;
     private ValueCallback<Uri[]> fileResult;
     private WebView web;
 
@@ -83,6 +85,15 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+        // Pehle page ko poochho: koi screen ya popup band karna hai?
+        web.evaluateJavascript("window.appBack ? window.appBack() : false", result -> {
+            if ("true".equals(result)) return;
+            if (web.canGoBack() && !String.valueOf(web.getUrl()).startsWith(home)) web.goBack();
+            else if (System.currentTimeMillis() - lastBack < 2000) finish();
+            else {
+                lastBack = System.currentTimeMillis();
+                Toast.makeText(this, "बाहर निकलने के लिए फिर से back करें", Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 }

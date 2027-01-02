@@ -8,17 +8,17 @@
 <meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-<link href="style.css?v=11" rel="stylesheet">
-<link href="admin.css?v=8" rel="stylesheet">
+<link href="style.css?v=12" rel="stylesheet">
+<link href="admin.css?v=12" rel="stylesheet">
 </head>
 <body class="admin">
 <div id="app"><div class="spin"></div></div>
 <div class="msg" id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="common.js?v=5"></script>
+<script src="common.js?v=12"></script>
 <script>
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'gharseva-admin'}});
-const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Payment & Contact']};
+const TABS={dash:['chart-line','Dashboard'],orders:['box','Orders'],items:['tags','Items'],users:['users','Customers'],workers:['user-gear','Workers'],matches:['trophy','Cricket'],resets:['key','Password Requests'],banners:['rectangle-ad','Banner Ads'],settings:['gear','Payment & Contact']};
 const MAIN=['dash','orders','items','users'];
 let tab='dash', run=0;
 const names=Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v[1]]));
@@ -79,7 +79,7 @@ async function start(){
   const tabButton=(k)=>h('button',{'data-tab':k,onclick:()=>{sheet.classList.remove('open');go(k)}},ic(TABS[k][0]),' '+TABS[k][1]);
   const out=()=>h('button',{onclick:logout},ic('right-from-bracket'),' Logout');
   const sheet=h('div',{class:'a-sheet',onclick:e=>{if(e.target===sheet)sheet.classList.remove('open')}},
-    h('div',{},Object.keys(TABS).filter(k=>!MAIN.includes(k)).map(tabButton),soundButton(),out()));
+    h('div',{},h('button',{class:'x','aria-label':'बंद करें',onclick:()=>sheet.classList.remove('open')},ic('xmark'),' बंद करें'),Object.keys(TABS).filter(k=>!MAIN.includes(k)).map(tabButton),soundButton(),out()));
   app.replaceChildren(
     h('aside',{class:'a-side'},h('div',{class:'a-brand'},ic('bolt'),'घर सेवा Admin'),Object.keys(TABS).map(tabButton),soundButton(),out()),
     h('header',{class:'a-top'},h('h1',{id:'title'}),h('button',{class:'light',onclick:e=>{if(leaveOk())busy(e.currentTarget,render)}},ic('rotate'),' Refresh')),
@@ -92,7 +92,7 @@ async function render(){
   document.getElementById('title').textContent=TABS[tab][1];
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab||(b.dataset.tab==='more'&&!MAIN.includes(tab))));
   main.replaceChildren(h('div',{class:'spin','aria-label':'Loading'}));
-  try{await({dash,orders,items,users,workers,matches,banners,settings})[tab](body)}
+  try{await({dash,orders,items,users,workers,matches,resets,banners,settings})[tab](body)}
   catch(e){console.error(e);body.replaceChildren(h('div',{class:'rec'},'Load नहीं हुआ। Refresh दबाएँ।'))}
   if(mine===run)main.replaceChildren(body);
 }
@@ -101,13 +101,13 @@ async function dash(body){
   const[os,ps]=await Promise.all([allOrders(),q(db.from('profiles').select('id').limit(1000))]);
   const done=os.filter(o=>o.status==='done');
   const stat=(i,n,v)=>h('div',{class:'a-stat'},h('span',{},ic(i),n),h('b',{},String(v)));
-  body.append(h('div',{class:'a-stats'},stat('bell','New',os.filter(o=>o.status==='new').length),stat('truck','Progress',os.filter(o=>o.status==='sent').length),stat('check','Completed',done.length),
+  body.append(h('div',{class:'a-stats'},stat('bell','New',os.filter(o=>o.status==='new').length),stat('truck','Progress',os.filter(o=>['confirmed','packed','out'].includes(o.status)).length),stat('check','Completed',done.length),
     stat('box','Orders',os.length),stat('users','Customers',ps.length),stat('indian-rupee-sign','Sales','₹'+done.reduce((s,o)=>s+Number(o.total||0),0)),stat('coins','Commission','₹'+done.reduce((s,o)=>s+Number(o.commission),0))),
     h('h2',{},'Recent Orders'),grid(os.slice(0,8).map(o=>h('div',{class:'rec',onclick:()=>go('orders')},
       h('div',{class:'head'},h('b',{},o.customer_name),badge(ST,o.status)),h('div',{class:'m'},`${names[o.category]} • ${when(o.created_at)} • #${o.code}`)))));
 }
 
-function showImage(url){const o=h('div',{class:'viewer',onclick:()=>o.remove()},h('img',{src:url,alt:'घर की फ़ोटो'}),h('b',{},'बंद करने के लिए दबाएँ'));document.body.append(o)}
+function showImage(url){const o=h('div',{class:'viewer',onclick:()=>o.remove()},h('img',{src:url,alt:'घर की फ़ोटो'}),h('b',{},'✕ बंद करें'));document.body.append(o)}
 const photoButton=(user,known)=>h('button',{type:'button',class:'light',onclick:async e=>{await busy(e.currentTarget,async()=>{
   const path=known??(await q(db.from('profiles').select('house_photo').eq('id',user).maybeSingle()))?.house_photo;
   if(!path)return say('इस ग्राहक ने घर की फ़ोटो नहीं डाली है');
@@ -124,7 +124,14 @@ function orderCard(o,ws){
   const msg=`Order ${o.code}\n${names[o.category]}\n${o.lines.map(l=>l.name+' x '+l.qty).join('\n')}\n${o.note||''}\n${o.customer_name}, ${o.village}\n${o.phone}`;
   const info=(i,...x)=>h('div',{class:'info'},ic(i),h('span',{},...x));
   const paid=h('input',{type:'checkbox',checked:o.paid});
-  const panel=h('div',{class:'manage'},h('label',{class:'lab'},paid,'भुगतान मिल गया (bank में जाँचकर ही लगाएँ)'),
+  const panel=h('div',{class:'manage'},o.pay_shot&&h('div',{class:'paybox'},h('b',{},o.paid?'✅ Payment Successful':'Payment screenshot आया है'),
+      h('button',{type:'button',class:'light',onclick:async e=>{await busy(e.currentTarget,async()=>showImage((await q(db.storage.from('payments').createSignedUrl(o.pay_shot,600))).signedUrl))}},ic('image'),' Screenshot देखें'),
+      !o.paid&&h('button',{type:'button',onclick:async e=>{
+        if(!confirm('क्या आपने bank / UPI app में पैसा देख लिया है?'))return;
+        const data={paid:true};if(o.status==='new')data.status='confirmed';
+        await busy(e.currentTarget,()=>update('orders',o.id,data));Object.assign(o,data);say('✅ Payment Successful, ऑर्डर confirm');
+        const fresh=orderCard(o,ws);fresh.querySelector('.ord').open=true;card.replaceWith(fresh)}},ic('check'),' Payment Successful करें')),
+    h('label',{class:'lab'},paid,'भुगतान मिल गया'),
     h('div',{class:'cols two'},lab('Status',status),lab('किसे देना है',worker)),
     h('div',{class:'cols two'},lab('दुकान का बिल ₹',cost),lab('ग्राहक से लेना ₹',total)),
     h('div',{class:'line earn'},h('span',{},'आपका कमीशन'),profit));
@@ -132,7 +139,7 @@ function orderCard(o,ws){
     h('summary',{},h('div',{class:'avatar'},ic(CATS[o.category][0])),
       h('div',{class:'grow'},h('b',{},o.customer_name),h('div',{class:'m'},`${when(o.created_at)}${o.total!=null?' • ₹'+o.total:''}`)),badge(ST,o.status),ic('chevron-down')),
     h('div',{class:'contact'},info('phone',tel(o.phone)),info('location-dot',o.village),info('hashtag',o.code),info(o.pay_method==='qr'?'qrcode':'money-bill-wave',(o.pay_method==='qr'?'QR':'COD')+(o.paid?' • Paid':''))),
-    h('div',{class:'where'},o.address&&h('div',{},ic('location-dot'),' '+o.address),o.pay_ref&&h('div',{},'UTR: '+o.pay_ref),o.user_id&&photoButton(o.user_id)),
+    h('div',{class:'where'},o.address&&h('div',{},ic('location-dot'),' '+o.address),o.user_id&&photoButton(o.user_id)),
     h('div',{class:'box'},h('div',{class:'box-title'},names[o.category]),
       o.lines.map(l=>h('div',{class:'line'},h('span',{},l.name),h('b',{},'× '+l.qty))),
       o.note&&h('div',{class:'remark'},o.note)),
@@ -165,7 +172,7 @@ async function orders(body){
   };
   text.oninput=filter;
   const percent=num(margin(),{max:50,step:0.5});
-  body.append(h('div',{class:'finder-bar'},text,chips('status',{new:'New',sent:'Progress',done:'Completed',cancelled:'Cancelled'}),chips('cat',names),count),list,
+  body.append(h('div',{class:'finder-bar'},text,chips('status',{new:'New',confirmed:'Confirmed',packed:'Packed',out:'On the way',done:'Delivered',cancelled:'Cancelled'}),chips('cat',names),count),list,
     h('details',{class:'add-box'},h('summary',{},'कमीशन % : '+margin()),lab('दुकान के बिल पर कितना % जोड़ें',percent),
       h('p',{class:'m'},'Packet वाले सामान पर कुल दाम MRP से ज़्यादा न रखें।'),
       h('button',{type:'button',onclick:()=>{if(!leaveOk())return;store.set('gs-margin',percent.value||0);say('✅ Save हो गया');render()}},'Save')));
@@ -242,6 +249,15 @@ async function matches(body){
       ()=>update('challenges',c.id,{status:status.value,winner:winner.value||null}),remove('challenges',c.id));
   })));
 }
+async function resets(body){
+  const rows=await q(db.from('reset_requests').select('*').order('id',{ascending:false}).limit(100));
+  const decide=(r,status)=>h('button',{type:'button',class:status==='approved'?'':'del',onclick:async e=>{
+    if(status==='approved'&&!confirm('क्या आपने '+r.phone+' पर call करके code '+r.code+' सुन लिया है?'))return;
+    await busy(e.currentTarget,()=>update('reset_requests',r.id,status==='approved'?{status,approved_at:new Date().toISOString()}:{status}));say('✅ हो गया');render()}},status==='approved'?'Access दें':'मना करें');
+  body.append(h('p',{class:'m'},'पहले इसी नंबर पर call करें और code पूछें। Code मिले तभी Access दें। Password ग्राहक खुद बनाएगा।'),
+    grid(rows.map(r=>h('div',{class:'rec'},h('div',{class:'head'},h('b',{},r.name),h('span',{class:'m'},when(r.created_at))),h('div',{},tel(r.phone)),h('div',{},'Code: ',h('b',{},r.code)),
+      r.status==='pending'?h('div',{class:'actions'},decide(r,'approved'),decide(r,'rejected')):h('div',{class:'m'},{approved:'Access दिया',rejected:'मना किया',used:'Password बदल गया'}[r.status]))),'कोई request नहीं है'));
+}
 const THEMES={orange:'Orange',navy:'Navy',green:'Green',pink:'Pink'};
 const LINKS={'#/c/ration':'किराना','#/service':'मिस्त्री','#/c/sweet':'मिठाई','#/c/wedding':'शादी','#/cricket':'क्रिकेट','#/contact':'संपर्क'};
 function bannerFields(b){
@@ -279,6 +295,13 @@ async function settings(body){
     lab('Call नंबर',phone),lab('WhatsApp नंबर',whatsapp),lab('पता',address),lab('काम का समय',hours)),
     ()=>update('settings',1,{phone:phone.value.trim()||null,whatsapp:whatsapp.value.trim()||null,address:address.value.trim()||null,hours:hours.value.trim()||null})));
 }
+window.appBack=()=>{
+  const viewer=document.querySelector('.viewer');if(viewer){viewer.remove();return true}
+  const sheet=document.querySelector('.a-sheet.open');if(sheet){sheet.classList.remove('open');return true}
+  const open=document.querySelector('.ord[open]');if(open){open.open=false;return true}
+  if(document.getElementById('main')&&tab!=='dash'){go('dash');return true}
+  return false;
+};
 start().catch(e=>{console.error(e);say('कुछ गड़बड़ हुई। Page refresh करें।')});
 </script>
 </body>

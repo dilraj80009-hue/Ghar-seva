@@ -27,9 +27,10 @@ async function account(db,body){
   const{data,error}=await db.functions.invoke('account',{body});
   const msg=error?'Network में दिक्कत है। दोबारा कोशिश करें।':data.error;
   if(msg){say(msg);throw new Error(msg)}
+  return data;
 }
 const CATS={ration:['basket-shopping','किराना सामान','Grocery ₹1000+'],service:['screwdriver-wrench','मिस्त्री बुलाएँ','Home Services'],sweet:['cookie-bite','मिठाई','Sweets'],wedding:['ring','शादी का ऑर्डर','Wedding']};
-const ST={new:'Order Received',sent:'In Progress',done:'Completed',cancelled:'Cancelled'};
+const ST={new:'Order Placed',confirmed:'Confirmed',packed:'Packed',out:'Out for Delivery',done:'Delivered',cancelled:'Cancelled'};
 const CST={pending:'Pending',open:'Open',accepted:'Fixed',done:'Played',cancelled:'Cancelled'};
 const badge=(map,s)=>h('span',{class:'badge s-'+s},map[s]);
 const when=d=>new Date(d).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
