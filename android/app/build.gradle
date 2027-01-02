@@ -9,5 +9,19 @@ android {
         versionCode 1
         versionName '1.0'
     }
+    flavorDimensions 'who'
+    productFlavors {
+        user {
+            dimension 'who'
+            resValue 'string', 'app_name', 'घर सेवा'
+            resValue 'string', 'start_page', ''
+        }
+        admin {
+            dimension 'who'
+            applicationIdSuffix '.admin'
+            resValue 'string', 'app_name', 'घर सेवा Admin'
+            resValue 'string', 'start_page', 'admin.html'
+        }
+    }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

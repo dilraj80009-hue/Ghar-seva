@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -13,19 +14,35 @@ import android.webkit.WebViewClient;
 
 public class MainActivity extends Activity {
     private static final String HOST = "dilraj80009-hue.github.io";
-    private static final String HOME = "https://" + HOST + "/Ghar-seva/";
+    private static final int PICK_FILE = 1;
+    private String home;
+    private ValueCallback<Uri[]> fileResult;
     private WebView web;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        home = "https://" + HOST + "/Ghar-seva/" + getString(R.string.start_page);
         getWindow().setStatusBarColor(0xFF0F172A);
         web = new WebView(this);
         setContentView(web);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileResult != null) fileResult.onReceiveValue(null);
+                fileResult = callback;
+                try {
+                    startActivityForResult(params.createIntent(), PICK_FILE);
+                } catch (Exception e) {
+                    fileResult = null;
+                    return false;
+                }
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -41,11 +58,19 @@ public class MainActivity extends Activity {
                 if (!request.isForMainFrame()) return;
                 String page = "<meta name='viewport' content='width=device-width'><body style='font-family:sans-serif;text-align:center;padding:80px 20px'>"
                         + "<h2>इंटरनेट नहीं है</h2><p>नेटवर्क चालू करके दोबारा कोशिश करें।</p>"
-                        + "<a href='" + HOME + "' style='background:#ea580c;color:#fff;padding:12px 24px;border-radius:12px;text-decoration:none'>दोबारा खोलें</a>";
+                        + "<a href='" + home + "' style='background:#ea580c;color:#fff;padding:12px 24px;border-radius:12px;text-decoration:none'>दोबारा खोलें</a>";
                 view.loadDataWithBaseURL(null, page, "text/html", "utf-8", null);
             }
         });
-        if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+        if (state == null || web.restoreState(state) == null) web.loadUrl(home);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_FILE || fileResult == null) return;
+        fileResult.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+        fileResult = null;
     }
 
     @Override
